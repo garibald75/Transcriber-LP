@@ -106,6 +106,7 @@ class UiActionStateTests(unittest.TestCase):
         self._load_queue(2)
         self.assertEqual(self.window.transcribe_btn.text(), "Transcribe selected")
 
+        self.window._confirm_reset_queue = lambda: True
         self.window.clear_batch_queue()
         self.assertEqual(self.window.transcribe_btn.text(), "Transcribe")
 

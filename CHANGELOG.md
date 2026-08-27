@@ -2,6 +2,11 @@
 
 Transcriber-LP follows semantic versioning. The first tracked baseline starts at `0.1.0`.
 
+## 0.8.5 - 2026-08-27
+
+- Added automatic detection of Whisper transcription loops: after each transcription, the app scans the decoded segments for runs of 3+ consecutive near-identical segments (the signature of the decoder getting stuck repeating itself instead of transcribing real speech) and flags them with exact timestamps. Flagged runs are logged prominently, appended as a note to `.txt` outputs, and surfaced in the completion dialog with a warning icon and an "Advanced settings..." shortcut.
+- Added `Settings → Advanced transcription settings...`: the entropy, log-probability, and no-speech decoder-fallback thresholds, plus the "don't carry text between segments" toggle added in 0.8.3, are now user-configurable (each with an inline "?" explanation) instead of fixed. Defaults are unchanged.
+
 ## 0.8.4 - 2026-08-27
 
 - Added experimental Windows packaging: `Transcriber-LP-windows.spec` and a `.github/workflows/windows-build.yml` CI workflow build the app on a `windows-latest` runner (whisper.cpp compiled from source, `ffmpeg`/`ffprobe` from a static build) and publish it as a downloadable artifact. Not yet manually verified on real Windows hardware — see `docs/WINDOWS_BUILD.md`.

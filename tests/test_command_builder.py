@@ -100,6 +100,48 @@ class CommandBuilderTests(unittest.TestCase):
         self.assertIn("-otxt", command)
         self.assertIn("-ocsv", command)
 
+    def test_build_whisper_command_defaults_disable_context(self):
+        command = build_whisper_command(
+            model_file=Path("ggml-base.bin"),
+            wav_path=Path("/tmp/input.wav"),
+            out_base=Path("/tmp/output"),
+            output_format="txt",
+            source_language="auto",
+            target_language="as_source",
+        )
+
+        self.assertEqual(command[command.index("-mc") + 1], "0")
+
+    def test_build_whisper_command_can_re_enable_context(self):
+        command = build_whisper_command(
+            model_file=Path("ggml-base.bin"),
+            wav_path=Path("/tmp/input.wav"),
+            out_base=Path("/tmp/output"),
+            output_format="txt",
+            source_language="auto",
+            target_language="as_source",
+            disable_context=False,
+        )
+
+        self.assertEqual(command[command.index("-mc") + 1], "-1")
+
+    def test_build_whisper_command_passes_advanced_thresholds(self):
+        command = build_whisper_command(
+            model_file=Path("ggml-base.bin"),
+            wav_path=Path("/tmp/input.wav"),
+            out_base=Path("/tmp/output"),
+            output_format="txt",
+            source_language="auto",
+            target_language="as_source",
+            entropy_threshold=1.8,
+            logprob_threshold=-0.5,
+            no_speech_threshold=0.4,
+        )
+
+        self.assertEqual(command[command.index("-et") + 1], "1.8")
+        self.assertEqual(command[command.index("-lpt") + 1], "-0.5")
+        self.assertEqual(command[command.index("-nth") + 1], "0.4")
+
 
 if __name__ == "__main__":
     unittest.main()

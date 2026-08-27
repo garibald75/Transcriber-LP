@@ -13,7 +13,9 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
+    QDoubleSpinBox,
     QFileDialog,
+    QFormLayout,
     QFrame,
     QGridLayout,
     QGroupBox,
@@ -43,6 +45,11 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import QUrl
 
+from app.core.command_builder import (
+    DEFAULT_ENTROPY_THRESHOLD,
+    DEFAULT_LOGPROB_THRESHOLD,
+    DEFAULT_NO_SPEECH_THRESHOLD,
+)
 from app.core.model_manager import DEFAULT_DOWNLOAD_MODEL_KEY, MODEL_DEFS, ModelManager
 from app.core.notices import THIRD_PARTY_NOTICE_TEXT
 from app.core.paths import outputs_dir
@@ -769,6 +776,7 @@ class MainWindow(QMainWindow):
         self._model_check_worker = None
         self.download_buttons: list[QPushButton] = []
         self.model_settings_dialog: QDialog | None = None
+        self.advanced_settings_dialog: QDialog | None = None
         self.model_settings_list: QListWidget | None = None
         self.model_download_progress: QProgressBar | None = None
         self.model_download_status_label: QLabel | None = None
@@ -814,6 +822,10 @@ class MainWindow(QMainWindow):
         model_update_action = QAction("Check for model updates...", self)
         model_update_action.triggered.connect(lambda: self.check_model_updates(manual=True))
         settings_menu.addAction(model_update_action)
+        settings_menu.addSeparator()
+        advanced_settings_action = QAction("Advanced transcription settings...", self)
+        advanced_settings_action.triggered.connect(self.show_advanced_settings)
+        settings_menu.addAction(advanced_settings_action)
 
         help_menu = menu_bar.addMenu("Help")
         help_action = QAction("Show manual", self)
@@ -1724,6 +1736,7 @@ class MainWindow(QMainWindow):
                     save_timestamps=self.save_timestamps_checkbox.isChecked(),
                     output_name=_batch_output_name(path, position, stem_counts),
                     output_dir=output_dir,
+                    **self._advanced_transcription_kwargs(),
                 )
             )
 
@@ -1763,18 +1776,20 @@ class MainWindow(QMainWindow):
             f"Transcribing {self.batch_completed + 1}/{self.batch_total}: {Path(input_path).name}"
         )
 
-    def on_batch_item_finished(self, index: int, output_path) -> None:
+    def on_batch_item_finished(self, index: int, result) -> None:
         # Deliberately does not call load_transcript()/_select_queue_row(): with
         # several files queued, every completion used to yank the Transcript
         # Editor to that item's output — discarding whatever the user was
         # reading or editing, with no warning, for a file they never selected.
         # Reviewing a finished item is still one click away (double-click the
         # row, or "Retrieve output").
+        output_path, loop_warnings = result
         actual = self._batch_item_index(index)
         output_path = Path(output_path)
         self.batch_items[actual]["status"] = "done"
         self.batch_items[actual]["output"] = output_path
         self.batch_items[actual]["error"] = None
+        self.batch_items[actual]["loop_warnings"] = loop_warnings
         self.batch_completed += 1
         self.progress.setValue(self.batch_completed)
         self.refresh_batch_list()
@@ -1793,6 +1808,7 @@ class MainWindow(QMainWindow):
     def on_batch_finished(self, results) -> None:
         completed = sum(1 for item in self.batch_items if item.get("status") == "done")
         failed = sum(1 for item in self.batch_items if item.get("status") == "failed")
+        flagged = [item for item in self.batch_items if item.get("status") == "done" and item.get("loop_warnings")]
         self.progress.setRange(0, 1)
         self.progress.setValue(1)
         self.progress.setFormat("Done")
@@ -1801,11 +1817,17 @@ class MainWindow(QMainWindow):
         informative = f"Completed: {completed}\nFailed: {failed}"
         if self.save_timestamps_checkbox.isChecked() and completed:
             informative += "\n\nTimestamped output was on: each completed file also has a .csv sidecar next to it."
+        if flagged:
+            names = ", ".join(Path(item["path"]).name for item in flagged[:5])
+            if len(flagged) > 5:
+                names += f", +{len(flagged) - 5} more"
+            informative += f"\n\n{self._loop_warning_suggestion_text(len(flagged))} Affected: {names}."
         self._show_completion_dialog(
             "Queue completed",
             "Queue transcription complete.",
             informative,
             self.last_batch_output_dir,
+            has_loop_warning=bool(flagged),
         )
         self.current_worker = None
         self.current_mode = None
@@ -1865,6 +1887,166 @@ class MainWindow(QMainWindow):
     def current_model_key(self) -> str | None:
         key = self.model_combo.currentData()
         return str(key) if key else None
+
+    def _help_wrapped(self, widget: QWidget, tooltip: str) -> QWidget:
+        """Pairs a control with a small hoverable "?" hint carrying the same
+        tooltip, so the explanation is discoverable without hovering the
+        control itself first."""
+        widget.setToolTip(tooltip)
+        hint = QLabel("?")
+        hint.setObjectName("helpHint")
+        hint.setToolTip(tooltip)
+        hint.setCursor(Qt.CursorShape.WhatsThisCursor)
+        hint.setFixedWidth(16)
+        hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        wrapper = QWidget()
+        row = QHBoxLayout(wrapper)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(6)
+        row.addWidget(widget, stretch=1)
+        row.addWidget(hint)
+        return wrapper
+
+    def show_advanced_settings(self) -> None:
+        dialog = self._ensure_advanced_settings_dialog()
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+
+    def _ensure_advanced_settings_dialog(self) -> QDialog:
+        if self.advanced_settings_dialog is not None:
+            return self.advanced_settings_dialog
+
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Advanced transcription settings")
+        dialog.setMinimumWidth(440)
+        dialog.setObjectName("advancedSettingsDialog")
+
+        layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(18, 18, 18, 18)
+        layout.setSpacing(14)
+
+        intro = QLabel(
+            "These control how the Whisper decoder falls back on difficult audio "
+            "(noise, silence, overlapping speech). Hover a \"?\" for details. The "
+            "defaults are safe to leave alone."
+        )
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+
+        self.disable_context_checkbox = XCheckBox("Don't carry text between segments (recommended)")
+        context_tooltip = (
+            "When on, each segment is decoded without using the previous segment's "
+            "transcribed text as context. This is what stops a single bad guess "
+            "(from noise, silence, or overlapping speech) from being fed back in "
+            "and reinforcing itself into a repetition loop that can run for the "
+            "rest of the file. Turning it off restores whisper-cli's own default "
+            "(full context), which can read more naturally across segment "
+            "boundaries on clean audio, at the cost of this loop risk on "
+            "difficult audio."
+        )
+        self.disable_context_checkbox.setChecked(self._settings_bool("advanced/disable_context", True))
+        self.disable_context_checkbox.toggled.connect(
+            lambda checked: self.settings.setValue("advanced/disable_context", checked)
+        )
+        context_row = self._help_wrapped(self.disable_context_checkbox, context_tooltip)
+        layout.addWidget(context_row)
+
+        form = QFormLayout()
+        form.setSpacing(10)
+
+        self.entropy_spin = QDoubleSpinBox()
+        self.entropy_spin.setRange(0.0, 10.0)
+        self.entropy_spin.setSingleStep(0.1)
+        self.entropy_spin.setDecimals(2)
+        self.entropy_spin.setValue(self._settings_float("advanced/entropy_threshold", DEFAULT_ENTROPY_THRESHOLD))
+        self.entropy_spin.valueChanged.connect(
+            lambda value: self.settings.setValue("advanced/entropy_threshold", value)
+        )
+        form.addRow(
+            "Entropy threshold",
+            self._help_wrapped(
+                self.entropy_spin,
+                f"whisper-cli -et, default {DEFAULT_ENTROPY_THRESHOLD:.2f}. If the decoder's output for a "
+                "segment is this uncertain (high entropy) or worse, it retries that "
+                "segment at a higher temperature instead of keeping a low-confidence "
+                "guess. Lower = stricter (retries more often, slower); higher = more "
+                "lenient (keeps more low-confidence guesses).",
+            ),
+        )
+
+        self.logprob_spin = QDoubleSpinBox()
+        self.logprob_spin.setRange(-10.0, 0.0)
+        self.logprob_spin.setSingleStep(0.1)
+        self.logprob_spin.setDecimals(2)
+        self.logprob_spin.setValue(self._settings_float("advanced/logprob_threshold", DEFAULT_LOGPROB_THRESHOLD))
+        self.logprob_spin.valueChanged.connect(
+            lambda value: self.settings.setValue("advanced/logprob_threshold", value)
+        )
+        form.addRow(
+            "Log-probability threshold",
+            self._help_wrapped(
+                self.logprob_spin,
+                f"whisper-cli -lpt, default {DEFAULT_LOGPROB_THRESHOLD:.2f}. Segments the decoder is this "
+                "unconfident about (or worse) trigger the same higher-temperature "
+                "retry as the entropy threshold above. Closer to 0 = stricter, more "
+                "negative = more lenient.",
+            ),
+        )
+
+        self.no_speech_spin = QDoubleSpinBox()
+        self.no_speech_spin.setRange(0.0, 1.0)
+        self.no_speech_spin.setSingleStep(0.05)
+        self.no_speech_spin.setDecimals(2)
+        self.no_speech_spin.setValue(self._settings_float("advanced/no_speech_threshold", DEFAULT_NO_SPEECH_THRESHOLD))
+        self.no_speech_spin.valueChanged.connect(
+            lambda value: self.settings.setValue("advanced/no_speech_threshold", value)
+        )
+        form.addRow(
+            "No-speech threshold",
+            self._help_wrapped(
+                self.no_speech_spin,
+                f"whisper-cli -nth, default {DEFAULT_NO_SPEECH_THRESHOLD:.2f}. How confident the decoder must "
+                "be that a stretch is silence/non-speech before it skips "
+                "transcribing it. Lower = skips more aggressively (risk of dropping "
+                "quiet speech); higher = transcribes more borderline audio (risk of "
+                "hallucinated text on real silence).",
+            ),
+        )
+
+        layout.addLayout(form)
+
+        button_row = QHBoxLayout()
+        reset_btn = QPushButton("Reset to defaults")
+        reset_btn.setProperty("role", "secondary")
+        reset_btn.clicked.connect(self._reset_advanced_settings)
+        button_row.addWidget(reset_btn)
+        button_row.addStretch(1)
+        close_btn = QPushButton("Close")
+        close_btn.setProperty("role", "primary")
+        close_btn.clicked.connect(dialog.accept)
+        button_row.addWidget(close_btn)
+        layout.addLayout(button_row)
+
+        self.advanced_settings_dialog = dialog
+        return dialog
+
+    def _reset_advanced_settings(self) -> None:
+        self.disable_context_checkbox.setChecked(True)
+        self.entropy_spin.setValue(DEFAULT_ENTROPY_THRESHOLD)
+        self.logprob_spin.setValue(DEFAULT_LOGPROB_THRESHOLD)
+        self.no_speech_spin.setValue(DEFAULT_NO_SPEECH_THRESHOLD)
+
+    def _advanced_transcription_kwargs(self) -> dict[str, object]:
+        """Advanced decode settings to pass into every TranscriptionOptions,
+        read from QSettings so they apply whether or not the dialog was ever
+        opened this session (or apply after being closed)."""
+        return {
+            "disable_context": self._settings_bool("advanced/disable_context", True),
+            "entropy_threshold": self._settings_float("advanced/entropy_threshold", DEFAULT_ENTROPY_THRESHOLD),
+            "logprob_threshold": self._settings_float("advanced/logprob_threshold", DEFAULT_LOGPROB_THRESHOLD),
+            "no_speech_threshold": self._settings_float("advanced/no_speech_threshold", DEFAULT_NO_SPEECH_THRESHOLD),
+        }
 
     def show_model_settings(self) -> None:
         dialog = self._ensure_model_settings_dialog()
@@ -2106,6 +2288,7 @@ class MainWindow(QMainWindow):
             target_language=self.target_language_combo.currentData() or "as_source",
             save_timestamps=self.save_timestamps_checkbox.isChecked(),
             output_dir=output_dir,
+            **self._advanced_transcription_kwargs(),
         )
         self.progress.setRange(0, 0)
         self.progress.setFormat("")
@@ -2130,13 +2313,15 @@ class MainWindow(QMainWindow):
         )
         return len(self.batch_items) - 1
 
-    def on_transcription_finished(self, output_path) -> None:
+    def on_transcription_finished(self, result) -> None:
+        output_path, loop_warnings = result
         output_path = Path(output_path)
         if self.current_single_index is not None and 0 <= self.current_single_index < len(self.batch_items):
             item = self.batch_items[self.current_single_index]
             item["status"] = "done"
             item["output"] = output_path
             item["error"] = None
+            item["loop_warnings"] = loop_warnings
             self.refresh_batch_list()
         self.current_single_index = None
         self.progress.setRange(0, 1)
@@ -2148,8 +2333,9 @@ class MainWindow(QMainWindow):
         self._show_completion_dialog(
             "Completed",
             "Transcription complete.",
-            self._output_summary_text(output_path),
+            self._output_summary_text(output_path, loop_warnings),
             output_path.parent,
+            has_loop_warning=bool(loop_warnings),
         )
         self.current_worker = None
         self.current_mode = None
@@ -2202,7 +2388,7 @@ class MainWindow(QMainWindow):
             target = outputs_dir()
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(target)))
 
-    def _output_summary_text(self, output_path: Path) -> str:
+    def _output_summary_text(self, output_path: Path, loop_warnings: list[str] | None = None) -> str:
         # Timestamped output also writes a same-named .csv sidecar (see the
         # "Timestamped output" tooltip) — surface it here, not just in the log
         # panel, so a second file in the output folder isn't a mystery.
@@ -2210,12 +2396,36 @@ class MainWindow(QMainWindow):
         sidecar = output_path.with_suffix(".csv")
         if sidecar.exists():
             lines.append(f"Timestamp sidecar (CSV) also saved:\n{sidecar}")
+        if loop_warnings:
+            detail = "\n".join(f"  - {w}" for w in loop_warnings[:5])
+            if len(loop_warnings) > 5:
+                detail += f"\n  - +{len(loop_warnings) - 5} more"
+            lines.append(f"{self._loop_warning_suggestion_text(len(loop_warnings))}\n{detail}")
         return "\n\n".join(lines)
 
-    def _show_completion_dialog(self, title: str, text: str, informative: str, folder: Path | None) -> None:
-        """Completion modal with a direct "Open output folder" shortcut."""
+    @staticmethod
+    def _loop_warning_suggestion_text(count: int) -> str:
+        plural = "s" if count != 1 else ""
+        return (
+            f"⚠ Possible transcription loop{plural} detected in {count} spot{plural} — the decoder may have "
+            "repeated itself instead of transcribing real speech there. Double-check those ranges against "
+            "the source audio. If this keeps happening on this kind of recording, try Settings → Advanced "
+            "transcription settings: lower the entropy/log-probability thresholds for a stricter retry, and "
+            "make sure \"Don't carry text between segments\" stays on."
+        )
+
+    def _show_completion_dialog(
+        self,
+        title: str,
+        text: str,
+        informative: str,
+        folder: Path | None,
+        has_loop_warning: bool = False,
+    ) -> None:
+        """Completion modal with a direct "Open output folder" shortcut, plus a
+        shortcut into Advanced settings when a transcription loop was flagged."""
         box = QMessageBox(self)
-        box.setIcon(QMessageBox.Icon.Information)
+        box.setIcon(QMessageBox.Icon.Warning if has_loop_warning else QMessageBox.Icon.Information)
         box.setWindowTitle(title)
         box.setText(text)
         if informative:
@@ -2223,12 +2433,18 @@ class MainWindow(QMainWindow):
         open_btn = None
         if folder is not None:
             open_btn = box.addButton("Open output folder", QMessageBox.ButtonRole.ActionRole)
+        advanced_btn = None
+        if has_loop_warning:
+            advanced_btn = box.addButton("Advanced settings...", QMessageBox.ButtonRole.ActionRole)
         box.addButton(QMessageBox.StandardButton.Ok)
         box.setDefaultButton(QMessageBox.StandardButton.Ok)
         _fit_message_box_buttons(box)
         box.exec()
-        if open_btn is not None and box.clickedButton() is open_btn:
+        clicked = box.clickedButton()
+        if open_btn is not None and clicked is open_btn:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+        elif advanced_btn is not None and clicked is advanced_btn:
+            self.show_advanced_settings()
 
     def load_media(self, path: Path) -> None:
         self.media_player.stop()
@@ -2723,6 +2939,13 @@ class MainWindow(QMainWindow):
         if isinstance(value, bool):
             return value
         return str(value).strip().lower() not in {"0", "false", "no", "off"}
+
+    def _settings_float(self, key: str, default: float) -> float:
+        value = self.settings.value(key, default)
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return default
 
     def _configure_combo(self, combo: QComboBox) -> None:
         control = DESIGN_TOKENS["control"]

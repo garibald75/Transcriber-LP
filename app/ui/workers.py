@@ -64,7 +64,7 @@ class TranscribeWorker(BaseWorker):
         self.signals.log.emit(f"Output format: {self.options.output_format}")
         output = self.transcriber.transcribe(self.options, log_cb=self.signals.log.emit)
         self.signals.log.emit(f"=== TRANSCRIBE WORKER END OK === {output}")
-        self.signals.finished.emit(output)
+        self.signals.finished.emit((output, self.transcriber.last_loop_warnings))
 
 
 class BatchTranscribeWorker(BaseWorker):
@@ -104,9 +104,10 @@ class BatchTranscribeWorker(BaseWorker):
                 results.append({"input": options.input_file, "output": None, "error": message})
                 continue
 
-            self.signals.item_finished.emit(index, output)
+            loop_warnings = self.transcriber.last_loop_warnings
+            self.signals.item_finished.emit(index, (output, loop_warnings))
             self.signals.log.emit(f"=== BATCH ITEM {index + 1}/{total} END OK === {output}")
-            results.append({"input": options.input_file, "output": output, "error": None})
+            results.append({"input": options.input_file, "output": output, "error": None, "loop_warnings": loop_warnings})
 
         self.signals.log.emit("=== BATCH TRANSCRIBE END ===")
         self.signals.batch_finished.emit(results)

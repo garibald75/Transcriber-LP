@@ -1,6 +1,6 @@
 # Transcriber-LP User Manual
 
-Current version: `0.8.4`
+Current version: `0.8.5`
 
 Versioning starts at `0.1.0` for the first tracked public-ready baseline. The source of truth is `app/version.py`.
 
@@ -85,6 +85,24 @@ Use `Open transcript` to load an existing transcript manually.
 `Auto-detect` asks `whisper-cli` to detect the spoken language automatically. The packaged command passes this explicitly as `-l auto`.
 
 If the recording language is known, choose it directly. For example, Italian audio should use `Italian`, which passes `-l it` and avoids unnecessary language detection errors on long or noisy recordings.
+
+## Advanced Transcription Settings
+
+`Settings → Advanced transcription settings...` opens the decoder-fallback controls whisper-cli itself exposes. Hover the "?" next to any control for what it does; defaults are safe to leave alone.
+
+- **Don't carry text between segments** (on by default) — decodes each segment without using the previous one's transcribed text as context. This is what stops a single bad guess on difficult audio (noise, silence, overlapping speech) from reinforcing itself into a repetition loop that runs for the rest of the file. Turn it off only if you want whisper-cli's own default (fuller cross-segment continuity) and accept the loop risk.
+- **Entropy threshold**, **log-probability threshold** — when the decoder's confidence for a segment is worse than these, it retries at a higher temperature instead of keeping a low-confidence guess. Lower entropy / less negative log-probability = stricter (retries more, slower).
+- **No-speech threshold** — how confident the decoder must be that a stretch is silence before it skips transcribing it.
+
+### Transcription Loop Detection
+
+After each transcription, the app scans the decoded output for runs of 3 or more consecutive segments with identical text — the signature of the decoder getting stuck repeating itself instead of transcribing real speech. If found:
+
+- it's logged prominently in the **Log** panel with the exact timestamp range;
+- for `txt` output, a note listing the flagged range(s) is appended to the saved file (not done for `srt`/`vtt`, to avoid breaking their strict subtitle-cue format — check the log instead);
+- the completion dialog switches to a warning icon and adds an **Advanced settings...** button that jumps straight to the settings above.
+
+If this keeps happening on a particular kind of recording, try lowering the entropy/log-probability thresholds for a stricter (slower) retry, and make sure "Don't carry text between segments" stays on.
 
 ## Troubleshooting
 

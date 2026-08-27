@@ -2,15 +2,32 @@ from __future__ import annotations
 
 import csv
 import os
+import re
 import signal
 import subprocess
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from .command_builder import build_ffmpeg_command, build_whisper_command
+from .command_builder import (
+    DEFAULT_ENTROPY_THRESHOLD,
+    DEFAULT_LOGPROB_THRESHOLD,
+    DEFAULT_NO_SPEECH_THRESHOLD,
+    build_ffmpeg_command,
+    build_whisper_command,
+)
 from .engine_manager import whisper_cli_path
 from .paths import bundled_bin, outputs_dir, temp_dir
+
+# A run of this many (or more) consecutive segments with the same normalized
+# text is treated as a probable repetition loop rather than coincidental
+# short/legitimate repeats ("Sì. Sì. Sì."). Validated against a real ~84min
+# recording with a known-bad run (many minutes of one repeated phrase): this
+# threshold caught it, and produced zero false positives on the same
+# recording's clean segments elsewhere.
+REPETITION_THRESHOLD = 3
+
+_SEGMENT_LINE = re.compile(r"^\[(\d\d:\d\d:\d\d\.\d+) --> (\d\d:\d\d:\d\d\.\d+)\]\s*(.*)$")
 
 
 @dataclass
@@ -24,6 +41,10 @@ class TranscriptionOptions:
     save_timestamps: bool = False
     output_name: str | None = None
     output_dir: str | None = None
+    disable_context: bool = True
+    entropy_threshold: float = DEFAULT_ENTROPY_THRESHOLD
+    logprob_threshold: float = DEFAULT_LOGPROB_THRESHOLD
+    no_speech_threshold: float = DEFAULT_NO_SPEECH_THRESHOLD
 
 
 class Transcriber:
@@ -33,6 +54,9 @@ class Transcriber:
         self.whisper_path = self._ensure_executable(whisper_cli_path())
         self._current_process: subprocess.Popen | None = None
         self._cancel_requested = False
+        # Set by transcribe() after each run, so callers can check it right
+        # after the call without changing transcribe()'s return type.
+        self.last_loop_warnings: list[str] = []
 
     @staticmethod
     def _ensure_executable(path: Path) -> Path:
@@ -74,10 +98,14 @@ class Transcriber:
             options.target_language,
             save_timestamps=options.save_timestamps,
             executable=self.whisper_path,
+            disable_context=options.disable_context,
+            entropy_threshold=options.entropy_threshold,
+            logprob_threshold=options.logprob_threshold,
+            no_speech_threshold=options.no_speech_threshold,
         )
 
         env = self._build_environment(self.whisper_path.parent)
-        self._run("WHISPER", whisper_cmd, log_cb, env=env)
+        whisper_lines = self._run("WHISPER", whisper_cmd, log_cb, env=env)
 
         output_file = self._output_file(out_base, options.output_format)
         self._verify_output_file(output_file)
@@ -88,8 +116,76 @@ class Transcriber:
                 self._write_timestamped_text_file(timestamp_file, output_file)
                 self._log(log_cb, f"Timestamped text saved: {output_file}")
             self._log(log_cb, f"Timestamp sidecar saved: {timestamp_file}")
+
+        loop_warnings = self.detect_repetition_loops(whisper_lines)
+        self.last_loop_warnings = loop_warnings
+        if loop_warnings:
+            self._log(log_cb, "=== POSSIBLE TRANSCRIPTION LOOPS DETECTED ===")
+            for warning in loop_warnings:
+                self._log(log_cb, f"⚠ {warning}")
+            if options.output_format == "txt":
+                # srt/vtt have a strict cue-block structure; appending free
+                # text there could break downstream parsers, so only the txt
+                # output gets the warning inline. srt/vtt users still see it
+                # in the log above.
+                self._append_loop_warnings(output_file, loop_warnings)
+
         self._log(log_cb, f"=== TRANSCRIBER END OK === {output_file}")
         return output_file
+
+    @staticmethod
+    def detect_repetition_loops(lines: list[str]) -> list[str]:
+        """Scan whisper-cli's streamed segment lines for runs of consecutive,
+        near-identical segments -- the signature of a decoder stuck repeating
+        itself instead of transcribing real speech (see REPETITION_THRESHOLD).
+        Returns one human-readable warning per run found, empty if none.
+        """
+        segments: list[tuple[str, str, str]] = []
+        for line in lines:
+            match = _SEGMENT_LINE.match(line.strip())
+            if match:
+                start, end, text = match.groups()
+                segments.append((start, end, text.strip().lower()))
+
+        warnings: list[str] = []
+        run_start = 0
+        for i in range(1, len(segments) + 1):
+            same = (
+                i < len(segments)
+                and segments[i][2] == segments[run_start][2]
+                and segments[run_start][2]
+            )
+            if not same:
+                run_len = i - run_start
+                if run_len >= REPETITION_THRESHOLD:
+                    t0 = segments[run_start][0]
+                    t1 = segments[i - 1][1]
+                    sample = segments[run_start][2]
+                    if len(sample) > 70:
+                        sample = sample[:70] + "..."
+                    warnings.append(
+                        f"segment repeated {run_len}x from {t0} to {t1}: \"{sample}\""
+                    )
+                run_start = i
+        return warnings
+
+    @staticmethod
+    def _append_loop_warnings(output_file: Path, warnings: list[str]) -> None:
+        try:
+            existing = output_file.read_text(encoding="utf-8")
+        except OSError:
+            return
+        block = [
+            "",
+            "",
+            "---",
+            "⚠ Transcriber-LP: possible transcription loop(s) detected. The decoder may",
+            "have repeated itself instead of transcribing real speech in these ranges --",
+            "please double-check them against the source audio:",
+        ]
+        block.extend(f"  - {warning}" for warning in warnings)
+        block.append("---")
+        output_file.write_text(existing + "\n".join(block) + "\n", encoding="utf-8")
 
     def _validate_file(self, path: Path, label: str) -> None:
         if not path.exists():
@@ -176,7 +272,7 @@ class Transcriber:
         self._log(log_cb, f"wav path: {wav_path}")
         self._log(log_cb, f"out base: {out_base}")
 
-    def _run(self, label: str, cmd: list[str], log_cb=None, env=None) -> None:
+    def _run(self, label: str, cmd: list[str], log_cb=None, env=None) -> list[str]:
         if self._cancel_requested:
             raise RuntimeError("Operation cancelled before process start.")
 
@@ -223,6 +319,8 @@ class Transcriber:
                 )
         finally:
             self._current_process = None
+
+        return output_lines
 
     def _terminate_process_group(self, process: subprocess.Popen, log_cb, label: str) -> None:
         try:

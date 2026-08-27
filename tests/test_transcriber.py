@@ -55,5 +55,60 @@ class TranscriberOutputPathTests(unittest.TestCase):
             self.assertEqual(output_file.read_text(encoding="utf-8"), "[00:00:01.000 - 00:00:02.500] Hello.\n")
 
 
+class RepetitionLoopDetectionTests(unittest.TestCase):
+    def test_detects_run_at_or_above_threshold(self):
+        lines = [
+            "[00:00:01.000 --> 00:00:02.000]   ciao come stai",
+            "[00:00:02.000 --> 00:00:03.000]   delle macchie",
+            "[00:00:03.000 --> 00:00:04.000]   delle macchie",
+            "[00:00:04.000 --> 00:00:05.000]   delle macchie",
+            "[00:00:05.000 --> 00:00:06.000]   tutto ok ora",
+        ]
+
+        warnings = Transcriber.detect_repetition_loops(lines)
+
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("repeated 3x", warnings[0])
+        self.assertIn("00:00:02.000", warnings[0])
+        self.assertIn("00:00:05.000", warnings[0])
+        self.assertIn("delle macchie", warnings[0])
+
+    def test_ignores_runs_below_threshold(self):
+        lines = [
+            "[00:00:01.000 --> 00:00:02.000]   sì",
+            "[00:00:02.000 --> 00:00:03.000]   sì",
+            "[00:00:03.000 --> 00:00:04.000]   ok andiamo avanti",
+        ]
+
+        self.assertEqual(Transcriber.detect_repetition_loops(lines), [])
+
+    def test_ignores_non_segment_log_lines_and_case(self):
+        lines = [
+            "=== WHISPER COMMAND ===",
+            "[00:00:01.000 --> 00:00:02.000]   Delle Macchie",
+            "[00:00:02.000 --> 00:00:03.000]   delle macchie",
+            "[00:00:03.000 --> 00:00:04.000]   DELLE MACCHIE",
+            "whisper_print_timings: total time = 123.00 ms",
+        ]
+
+        warnings = Transcriber.detect_repetition_loops(lines)
+
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("repeated 3x", warnings[0])
+
+    def test_two_separate_runs_produce_two_warnings(self):
+        lines = [
+            "[00:00:01.000 --> 00:00:02.000]   uno",
+            "[00:00:02.000 --> 00:00:03.000]   uno",
+            "[00:00:03.000 --> 00:00:04.000]   uno",
+            "[00:00:04.000 --> 00:00:05.000]   normale",
+            "[00:00:05.000 --> 00:00:06.000]   due",
+            "[00:00:06.000 --> 00:00:07.000]   due",
+            "[00:00:07.000 --> 00:00:08.000]   due",
+        ]
+
+        self.assertEqual(len(Transcriber.detect_repetition_loops(lines)), 2)
+
+
 if __name__ == "__main__":
     unittest.main()
