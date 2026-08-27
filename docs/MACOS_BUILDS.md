@@ -22,6 +22,16 @@ The output is always:
 dist/Transcriber-LP.app
 ```
 
+## Cloud-Synced Checkouts (OneDrive, Dropbox, Google Drive, ...)
+
+If your working copy of this repo lives inside a cloud-sync folder, be aware: these sync clients can silently keep a file's on-disk placeholder at the right size while its actual content reads back as all zero bytes, if the file hasn't been fully "materialized" locally yet (usually rarely-touched files). Symptoms seen with a repo under OneDrive:
+
+- `git` commands failing with `fatal: not a git repository` even though `.git/` is clearly present, because `.git/HEAD` or `.git/config` read as zero bytes.
+- A PyInstaller build hanging for many minutes at "Performing binary vs. data reclassification" with 0% CPU, or crashing with `ValueError: source code string cannot contain null bytes` while reading a file inside `.venv/`.
+- A tracked file like `requirements.txt` reading back empty locally despite being correct in the actual git history / on the remote.
+
+None of this is real data loss — the content is fine in git/on the remote, it just isn't reliably readable through the sync placeholder. The fix is to keep anything build-related (the Python venv, PyInstaller's `--distpath`/`--workpath`, and any scratch/temp work) **outside** the synced folder, on a local or external, non-synced volume — see the `--distpath`/`--workpath` flags in this doc's build command, and consider building the venv itself outside the synced folder too if `.venv` starts acting up (`python3 -m venv /path/outside/onedrive/venv`, then reinstall from `requirements.txt`).
+
 ## Vendor Inputs
 
 Put target-specific inputs in the matching local directory:
