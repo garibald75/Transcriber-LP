@@ -50,6 +50,13 @@ def build_whisper_command(
         "-of",
         str(out_base),
         "--no-gpu",
+        # Do not condition each segment's decoding on the previous segment's
+        # transcribed text. Without this, a degenerate/repeated segment (e.g.
+        # from noise or silence) gets fed back in as context for the next one,
+        # reinforcing itself into a repetition loop that can run for the rest
+        # of the file instead of recovering.
+        "-mc",
+        "0",
         *fmt_flag,
     ]
 

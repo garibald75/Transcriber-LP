@@ -4,8 +4,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QItemSelectionModel, QObject, QSettings, Qt, QThreadPool, QTimer
-from PySide6.QtGui import QAction, QActionGroup, QColor, QDesktopServices, QPainter, QPalette, QPen
+from PySide6.QtCore import QEvent, QItemSelectionModel, QObject, QPoint, QSettings, Qt, QThreadPool, QTimer
+from PySide6.QtGui import QAction, QActionGroup, QColor, QDesktopServices, QDrag, QPainter, QPalette, QPen
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (
@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QListWidget,
     QListWidgetItem,
@@ -51,6 +52,7 @@ from app.core import engine_manager
 from app.ui.workers import (
     BatchTranscribeWorker,
     DownloadModelWorker,
+    DurationProbeWorker,
     EngineUpdateCheckWorker,
     EngineUpdateWorker,
     ModelUpdateCheckWorker,
@@ -518,6 +520,7 @@ class QueueTable(QTableWidget):
     def __init__(self, rows: int, columns: int, parent=None) -> None:
         super().__init__(rows, columns, parent)
         self.row_move_handler = None
+        self._drag_source_row = -1
         self.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
         self.setDragDropOverwriteMode(False)
         self.setDropIndicatorShown(True)
@@ -534,11 +537,41 @@ class QueueTable(QTableWidget):
         else:
             event.ignore()
 
+    def startDrag(self, supportedActions) -> None:
+        # Run the drag ourselves instead of delegating to
+        # QAbstractItemView.startDrag(): its private implementation removes the
+        # dragged row whenever QDrag.exec() reports back a MoveAction, and on
+        # macOS that report doesn't reliably match the CopyAction dropEvent()
+        # requests — so the row could still vanish even though the drop handler
+        # never asked for a move. Never calling into that base implementation
+        # means the removal code path can never run. The dragged row is also
+        # captured here (rather than read from currentRow() in dropEvent) so a
+        # selection change mid-drag can't cause the wrong row to be moved.
+        row = self.currentRow()
+        if row < 0:
+            return
+        indexes = self.selectedIndexes()
+        if not indexes:
+            return
+        mime_data = self.model().mimeData(indexes)
+        if mime_data is None:
+            return
+        self._drag_source_row = row
+        first_rect = self.visualRect(self.model().index(row, 0))
+        last_rect = self.visualRect(self.model().index(row, self.columnCount() - 1))
+        row_rect = first_rect.united(last_rect)
+        drag = QDrag(self)
+        drag.setMimeData(mime_data)
+        if row_rect.isValid():
+            drag.setPixmap(self.viewport().grab(row_rect))
+            drag.setHotSpot(QPoint(row_rect.width() // 2, row_rect.height() // 2))
+        drag.exec(Qt.DropAction.CopyAction)
+
     def dropEvent(self, event) -> None:
         if event.source() is not self:
             event.ignore()
             return
-        source = self.currentRow()
+        source = self._drag_source_row if self._drag_source_row >= 0 else self.currentRow()
         index = self.indexAt(event.position().toPoint())
         if index.isValid():
             target = index.row()
@@ -547,16 +580,162 @@ class QueueTable(QTableWidget):
         else:
             # Dropped on the empty area below the rows: move to the end.
             target = self.rowCount()
-        # Accept as a copy, NOT a move: when a drop is accepted as MoveAction,
-        # QAbstractItemView.startDrag deletes the dragged row once the drag
-        # returns, on top of the reorder done by the handler — the row vanished.
         event.setDropAction(Qt.DropAction.CopyAction)
         event.accept()
+        self._drag_source_row = -1
         if self.row_move_handler is not None:
             # Defer the reorder until the drag machinery has fully unwound, so
             # the table is never mutated in the middle of Qt's own drop handling.
             handler = self.row_move_handler
             QTimer.singleShot(0, lambda: handler(source, target))
+
+
+class QueueItemPreviewDialog(QDialog):
+    """File details plus a self-contained media player for one queue item.
+
+    Uses its own QMediaPlayer/QVideoWidget rather than the main window's
+    preview panel, so opening this dialog never disturbs playback already in
+    progress in the main window.
+    """
+
+    PLAYBACK_RATES = [1.0, 1.25, 1.5, 1.75, 2.0]
+
+    def __init__(self, parent, title: str, detail_lines: list[str], media_path: Path | None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        self.setMinimumWidth(520)
+        self.media_player: QMediaPlayer | None = None
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 18, 18, 18)
+        layout.setSpacing(12)
+
+        info_label = QLabel("\n".join(detail_lines))
+        info_label.setWordWrap(True)
+        info_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        layout.addWidget(info_label)
+
+        can_preview = media_path is not None and media_path.exists()
+        if can_preview:
+            self.video_widget = QVideoWidget()
+            self.video_widget.setMinimumHeight(220)
+            self.video_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+            layout.addWidget(self.video_widget, stretch=1)
+
+            controls_row = QHBoxLayout()
+            controls_row.setSpacing(8)
+
+            self.rewind_btn = QPushButton()
+            self.rewind_btn.setProperty("role", "secondary")
+            self.rewind_btn.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaSeekBackward))
+            self.rewind_btn.setToolTip("Riavvolgi di 10 secondi.")
+            self.rewind_btn.clicked.connect(lambda: self._seek_relative(-10000))
+            controls_row.addWidget(self.rewind_btn)
+
+            self.play_pause_btn = QPushButton("Play")
+            self.play_pause_btn.setProperty("role", "secondary")
+            self.play_pause_btn.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaPlay))
+            self.play_pause_btn.clicked.connect(self._toggle_playback)
+            controls_row.addWidget(self.play_pause_btn)
+
+            self.forward_btn = QPushButton()
+            self.forward_btn.setProperty("role", "secondary")
+            self.forward_btn.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaSeekForward))
+            self.forward_btn.setToolTip("Avanti veloce di 10 secondi.")
+            self.forward_btn.clicked.connect(lambda: self._seek_relative(10000))
+            controls_row.addWidget(self.forward_btn)
+
+            self.position_label = QLabel("00:00")
+            self.position_label.setObjectName("timeLabel")
+            controls_row.addWidget(self.position_label)
+
+            self.media_slider = QSlider(Qt.Orientation.Horizontal)
+            self.media_slider.setRange(0, 0)
+            self.media_slider.sliderMoved.connect(self._seek_absolute)
+            self.media_slider.setToolTip("Vai a un punto specifico del media.")
+            controls_row.addWidget(self.media_slider, stretch=1)
+
+            self.duration_label = QLabel("00:00")
+            self.duration_label.setObjectName("timeLabel")
+            controls_row.addWidget(self.duration_label)
+
+            self.speed_combo = QComboBox()
+            for rate in self.PLAYBACK_RATES:
+                self.speed_combo.addItem(f"{rate:g}x", rate)
+            self.speed_combo.setToolTip("Velocità di riproduzione.")
+            self.speed_combo.currentIndexChanged.connect(self._on_speed_changed)
+            controls_row.addWidget(self.speed_combo)
+
+            layout.addLayout(controls_row)
+
+            self.audio_output = QAudioOutput(self)
+            self.media_player = QMediaPlayer(self)
+            self.media_player.setAudioOutput(self.audio_output)
+            self.media_player.setVideoOutput(self.video_widget)
+            self.media_player.durationChanged.connect(self._on_duration_changed)
+            self.media_player.positionChanged.connect(self._on_position_changed)
+            self.media_player.playbackStateChanged.connect(self._on_playback_state_changed)
+            self.media_player.errorOccurred.connect(self._on_media_error)
+            self.media_player.setSource(QUrl.fromLocalFile(str(media_path)))
+        elif media_path is not None:
+            missing_label = QLabel("File non trovato: anteprima non disponibile.")
+            missing_label.setWordWrap(True)
+            layout.addWidget(missing_label)
+
+        button_row = QHBoxLayout()
+        button_row.addStretch(1)
+        close_btn = QPushButton("Chiudi")
+        close_btn.setProperty("role", "primary")
+        close_btn.clicked.connect(self.accept)
+        button_row.addWidget(close_btn)
+        layout.addLayout(button_row)
+
+    def _toggle_playback(self) -> None:
+        if self.media_player is None:
+            return
+        if self.media_player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
+            self.media_player.pause()
+        else:
+            self.media_player.play()
+
+    def _seek_relative(self, offset_ms: int) -> None:
+        if self.media_player is None:
+            return
+        new_position = max(0, min(self.media_player.duration(), self.media_player.position() + offset_ms))
+        self.media_player.setPosition(new_position)
+
+    def _seek_absolute(self, position: int) -> None:
+        if self.media_player is not None:
+            self.media_player.setPosition(position)
+
+    def _on_speed_changed(self, index: int) -> None:
+        if self.media_player is not None:
+            self.media_player.setPlaybackRate(self.speed_combo.itemData(index))
+
+    def _on_duration_changed(self, duration: int) -> None:
+        self.media_slider.setRange(0, max(0, duration))
+        self.duration_label.setText(_format_milliseconds(duration))
+
+    def _on_position_changed(self, position: int) -> None:
+        if not self.media_slider.isSliderDown():
+            self.media_slider.setValue(position)
+        self.position_label.setText(_format_milliseconds(position))
+
+    def _on_playback_state_changed(self, state) -> None:
+        is_playing = state == QMediaPlayer.PlaybackState.PlayingState
+        self.play_pause_btn.setText("Pause" if is_playing else "Play")
+        icon = QStyle.StandardPixmap.SP_MediaPause if is_playing else QStyle.StandardPixmap.SP_MediaPlay
+        self.play_pause_btn.setIcon(self.style().standardIcon(icon))
+
+    def _on_media_error(self, error, message: str) -> None:
+        if error == QMediaPlayer.Error.NoError or not message:
+            return
+        self.position_label.setToolTip(message)
+
+    def closeEvent(self, event) -> None:
+        if self.media_player is not None:
+            self.media_player.stop()
+        super().closeEvent(event)
 
 
 class MainWindow(QMainWindow):
@@ -569,6 +748,7 @@ class MainWindow(QMainWindow):
         self.model_manager = ModelManager()
         self.selected_file: Path | None = None
         self.batch_items: list[dict[str, object]] = []
+        self._duration_probes_inflight: set[str] = set()
         self.current_worker = None
         self.current_mode: str | None = None
         self.current_single_index: int | None = None
@@ -694,10 +874,10 @@ class MainWindow(QMainWindow):
         batch_layout.setContentsMargins(16, 16, 16, 12)
         batch_layout.setSpacing(6)
 
-        self.batch_list = QueueTable(0, 3)
+        self.batch_list = QueueTable(0, 4)
         self.batch_list.setObjectName("queueTable")
         self.batch_list.row_move_handler = self.move_queue_row
-        self.batch_list.setHorizontalHeaderLabels(["File", "Date", "Status"])
+        self.batch_list.setHorizontalHeaderLabels(["File", "Duration", "Date", "Status"])
         self.batch_list.setMinimumHeight(64)
         self.batch_list.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.batch_list.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -711,6 +891,7 @@ class MainWindow(QMainWindow):
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionsClickable(True)
         header.sectionClicked.connect(self.on_queue_header_clicked)
         self.batch_list.itemSelectionChanged.connect(self.on_batch_selection_changed)
@@ -771,7 +952,7 @@ class MainWindow(QMainWindow):
         self.clear_batch_btn.clicked.connect(self.clear_batch_queue)
         self.clear_batch_btn.setEnabled(False)
         self.clear_batch_btn.setFixedWidth(42)
-        self.clear_batch_btn.setToolTip("Clear all — remove every file from the queue.")
+        self.clear_batch_btn.setToolTip("Reset queue — remove every file from the queue (asks for confirmation).")
         batch_row_one.addWidget(self.clear_batch_btn)
         batch_layout.addLayout(batch_row_one)
 
@@ -1063,7 +1244,9 @@ class MainWindow(QMainWindow):
             path = Path(raw)
             if str(path) in known_paths:
                 continue
-            self.batch_items.append({"path": path, "status": "queued", "output": None, "error": None})
+            self.batch_items.append(
+                {"path": path, "status": "queued", "output": None, "error": None, "display_name": None, "duration_s": None}
+            )
             known_paths.add(str(path))
             added.append(path)
 
@@ -1113,7 +1296,11 @@ class MainWindow(QMainWindow):
         move_down_action = menu.addAction("Sposta giù")
         move_down_action.setEnabled(can_reorder and row < len(self.batch_items) - 1)
         menu.addSeparator()
+        rename_action = menu.addAction("Rinomina...")
         info_action = menu.addAction("Informazioni file")
+        menu.addSeparator()
+        reset_queue_action = menu.addAction("Reset coda")
+        reset_queue_action.setEnabled(self.current_worker is None and bool(self.batch_items))
         chosen = menu.exec(self.batch_list.viewport().mapToGlobal(pos))
         if chosen is info_action:
             self.show_file_info(row)
@@ -1121,21 +1308,29 @@ class MainWindow(QMainWindow):
             self.move_selected_queue_item(-1)
         elif chosen is move_down_action:
             self.move_selected_queue_item(1)
+        elif chosen is rename_action:
+            self.rename_queue_item(row)
+        elif chosen is reset_queue_action:
+            self.clear_batch_queue()
 
     def show_file_info(self, row: int) -> None:
         if not (0 <= row < len(self.batch_items)):
             return
         item = self.batch_items[row]
         path = Path(item["path"])
+        display_name = item.get("display_name") or path.name
         status_label = QUEUE_STATUS_LABEL.get(str(item.get("status") or "queued"), "—")
-        lines = [
-            f"Nome: {path.name}",
-            f"Percorso: {path}",
-            f"Stato: {status_label}",
-        ]
+        lines = [f"Nome: {display_name}"]
+        if item.get("display_name"):
+            lines.append(f"Nome file originale: {path.name}")
+        lines.append(f"Percorso: {path}")
+        lines.append(f"Stato: {status_label}")
         ts = self._queue_timestamp(item)
         if ts:
             lines.append(f"Data: {datetime.fromtimestamp(ts).strftime('%Y-%m-%d %H:%M')}")
+        duration = item.get("duration_s")
+        if duration:
+            lines.append(f"Durata: {_format_milliseconds(int(duration * 1000))}")
         try:
             size = path.stat().st_size
             lines.append(f"Dimensione: {_format_bytes(size)}")
@@ -1145,7 +1340,25 @@ class MainWindow(QMainWindow):
             lines.append(f"Output: {Path(item['output']).name}")
         if item.get("error"):
             lines.append(f"Errore: {item['error']}")
-        QMessageBox.information(self, "Informazioni file", "\n".join(lines))
+        media_path = path if path.exists() else None
+        dialog = QueueItemPreviewDialog(self, f"Informazioni file — {display_name}", lines, media_path)
+        dialog.exec()
+
+    def rename_queue_item(self, row: int) -> None:
+        if not (0 <= row < len(self.batch_items)):
+            return
+        item = self.batch_items[row]
+        path = Path(item["path"])
+        current_name = item.get("display_name") or path.name
+        new_name, ok = QInputDialog.getText(
+            self, "Rinomina file", "Nome visualizzato nella coda:", text=current_name
+        )
+        if not ok:
+            return
+        new_name = new_name.strip()
+        item["display_name"] = new_name if new_name and new_name != path.name else None
+        self.refresh_batch_list()
+        self.append_log(f"Renamed in queue: {path.name} → {item['display_name'] or path.name}")
 
     def move_queue_row(self, source: int, target: int) -> None:
         """Move a queue item from row `source` to insertion index `target`.
@@ -1199,9 +1412,29 @@ class MainWindow(QMainWindow):
         self.append_log(f"Cleared {removed} completed item(s) from the queue.")
 
     def clear_batch_queue(self) -> None:
+        if self.current_worker is not None or not self.batch_items:
+            return
+        if not self._confirm_reset_queue():
+            self.append_log("Queue reset cancelled.")
+            return
         self.batch_items.clear()
+        self.queue_sort = None
+        self.batch_list.horizontalHeader().setSortIndicatorShown(False)
         self.refresh_batch_list()
-        self.append_log("Queue cleared.")
+        self.append_log("Queue reset.")
+
+    def _confirm_reset_queue(self) -> bool:
+        confirm = QMessageBox(self)
+        confirm.setIcon(QMessageBox.Icon.Question)
+        confirm.setWindowTitle("Reset queue?")
+        confirm.setText("Remove every file from the transcription queue.")
+        confirm.setInformativeText("Output files already saved on disk are not affected.\n\nContinue?")
+        reset_button = confirm.addButton("Reset queue", QMessageBox.ButtonRole.AcceptRole)
+        confirm.addButton(QMessageBox.StandardButton.Cancel)
+        confirm.setDefaultButton(QMessageBox.StandardButton.Cancel)
+        _fit_message_box_buttons(confirm)
+        confirm.exec()
+        return confirm.clickedButton() is reset_button
 
     def reset_workspace(self) -> None:
         """Return the UI to a fresh-session state: empty queue, no media, no transcript."""
@@ -1268,6 +1501,7 @@ class MainWindow(QMainWindow):
         self.batch_list.setRowCount(len(self.batch_items))
         for row, item in enumerate(self.batch_items):
             path = Path(item["path"])
+            display_name = item.get("display_name") or path.name
             status = str(item.get("status") or "queued")
             glyph, color_key = QUEUE_STATUS_DISPLAY.get(status, QUEUE_STATUS_DISPLAY["queued"])
             row_color = QColor(colors.get(color_key, colors["list_text"]))
@@ -1278,12 +1512,17 @@ class MainWindow(QMainWindow):
             if item.get("error"):
                 tooltip += f"\n{item['error']}"
 
-            file_cell = self._queue_cell(f"{glyph}  {path.name}{suffix}", row_color, tooltip)
+            if item.get("duration_s") is None and str(path) not in self._duration_probes_inflight:
+                self._start_duration_probe(path)
+
+            file_cell = self._queue_cell(f"{glyph}  {display_name}{suffix}", row_color, tooltip)
+            duration_cell = self._queue_cell(self._queue_duration_text(item), text_color, tooltip)
             date_cell = self._queue_cell(self._queue_date_text(item), text_color, tooltip)
             status_cell = self._queue_cell(status_label, row_color, tooltip)
             self.batch_list.setItem(row, 0, file_cell)
-            self.batch_list.setItem(row, 1, date_cell)
-            self.batch_list.setItem(row, 2, status_cell)
+            self.batch_list.setItem(row, 1, duration_cell)
+            self.batch_list.setItem(row, 2, date_cell)
+            self.batch_list.setItem(row, 3, status_cell)
 
         if self.batch_items:
             self.batch_list.setCurrentCell(
@@ -1312,6 +1551,28 @@ class MainWindow(QMainWindow):
             return "—"
         return datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M")
 
+    def _queue_duration_text(self, item: dict) -> str:
+        duration = item.get("duration_s")
+        if duration is None:
+            return "…"
+        if duration <= 0:
+            return "—"
+        return _format_milliseconds(int(duration * 1000))
+
+    def _start_duration_probe(self, path: Path) -> None:
+        self._duration_probes_inflight.add(str(path))
+        worker = DurationProbeWorker(path)
+        worker.signals.finished.connect(self._on_duration_probed)
+        self.thread_pool.start(worker)
+
+    def _on_duration_probed(self, path_str: str, duration) -> None:
+        self._duration_probes_inflight.discard(path_str)
+        for item in self.batch_items:
+            if str(item["path"]) == path_str:
+                item["duration_s"] = duration if duration else 0.0
+                break
+        self.refresh_batch_list()
+
     def on_queue_header_clicked(self, column: int) -> None:
         # Reorder the underlying queue so the row<->batch_items index mapping the
         # rest of the code relies on stays intact. Disabled mid-run to avoid
@@ -1330,12 +1591,14 @@ class MainWindow(QMainWindow):
             selected_path = str(self.batch_items[row]["path"])
 
         if column == 1:
-            key = self._queue_timestamp
+            key = lambda it: it.get("duration_s") if it.get("duration_s") is not None else -1
         elif column == 2:
+            key = self._queue_timestamp
+        elif column == 3:
             order = list(QUEUE_STATUS_LABEL.keys())
             key = lambda it: order.index(str(it.get("status") or "queued")) if str(it.get("status") or "queued") in order else len(order)
         else:
-            key = lambda it: Path(it["path"]).name.lower()
+            key = lambda it: (it.get("display_name") or Path(it["path"]).name).lower()
         self.batch_items.sort(key=key, reverse=descending)
 
         self.batch_list.horizontalHeader().setSortIndicator(
@@ -1501,6 +1764,12 @@ class MainWindow(QMainWindow):
         )
 
     def on_batch_item_finished(self, index: int, output_path) -> None:
+        # Deliberately does not call load_transcript()/_select_queue_row(): with
+        # several files queued, every completion used to yank the Transcript
+        # Editor to that item's output — discarding whatever the user was
+        # reading or editing, with no warning, for a file they never selected.
+        # Reviewing a finished item is still one click away (double-click the
+        # row, or "Retrieve output").
         actual = self._batch_item_index(index)
         output_path = Path(output_path)
         self.batch_items[actual]["status"] = "done"
@@ -1509,8 +1778,6 @@ class MainWindow(QMainWindow):
         self.batch_completed += 1
         self.progress.setValue(self.batch_completed)
         self.refresh_batch_list()
-        self._select_queue_row(actual)
-        self.load_transcript(output_path)
         self.progress_label.setText(f"Transcribing queue: {self.batch_completed}/{self.batch_total} done")
 
     def on_batch_item_failed(self, index: int, message: str) -> None:
@@ -1531,10 +1798,13 @@ class MainWindow(QMainWindow):
         self.progress.setFormat("Done")
         self.progress_label.setText(f"Queue complete: {completed} done, {failed} failed")
         self.append_log(f"Queue complete: {completed} done, {failed} failed")
+        informative = f"Completed: {completed}\nFailed: {failed}"
+        if self.save_timestamps_checkbox.isChecked() and completed:
+            informative += "\n\nTimestamped output was on: each completed file also has a .csv sidecar next to it."
         self._show_completion_dialog(
             "Queue completed",
             "Queue transcription complete.",
-            f"Completed: {completed}\nFailed: {failed}",
+            informative,
             self.last_batch_output_dir,
         )
         self.current_worker = None
@@ -1855,7 +2125,9 @@ class MainWindow(QMainWindow):
         for index, item in enumerate(self.batch_items):
             if str(item["path"]) == target:
                 return index
-        self.batch_items.append({"path": Path(path), "status": "queued", "output": None, "error": None})
+        self.batch_items.append(
+            {"path": Path(path), "status": "queued", "output": None, "error": None, "display_name": None, "duration_s": None}
+        )
         return len(self.batch_items) - 1
 
     def on_transcription_finished(self, output_path) -> None:
@@ -1876,7 +2148,7 @@ class MainWindow(QMainWindow):
         self._show_completion_dialog(
             "Completed",
             "Transcription complete.",
-            f"Output saved to:\n{output_path}",
+            self._output_summary_text(output_path),
             output_path.parent,
         )
         self.current_worker = None
@@ -1919,7 +2191,26 @@ class MainWindow(QMainWindow):
         return output_dir
 
     def open_outputs(self) -> None:
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(outputs_dir())))
+        # _choose_output_dir() persists every folder the user actually picks to
+        # "output/last_dir" — that is where transcriptions really get written,
+        # not the app's internal default outputs_dir(). Opening outputs_dir()
+        # unconditionally showed the wrong (usually empty) folder whenever the
+        # user had picked a different destination, which is the normal case.
+        last_dir = self.settings.value("output/last_dir", "")
+        target = Path(last_dir) if last_dir else outputs_dir()
+        if not target.exists():
+            target = outputs_dir()
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(target)))
+
+    def _output_summary_text(self, output_path: Path) -> str:
+        # Timestamped output also writes a same-named .csv sidecar (see the
+        # "Timestamped output" tooltip) — surface it here, not just in the log
+        # panel, so a second file in the output folder isn't a mystery.
+        lines = [f"Output saved to:\n{output_path}"]
+        sidecar = output_path.with_suffix(".csv")
+        if sidecar.exists():
+            lines.append(f"Timestamp sidecar (CSV) also saved:\n{sidecar}")
+        return "\n\n".join(lines)
 
     def _show_completion_dialog(self, title: str, text: str, informative: str, folder: Path | None) -> None:
         """Completion modal with a direct "Open output folder" shortcut."""

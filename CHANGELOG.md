@@ -2,6 +2,18 @@
 
 Transcriber-LP follows semantic versioning. The first tracked baseline starts at `0.1.0`.
 
+## 0.8.3 - 2026-08-27
+
+- Fixed queue drag-and-drop still occasionally removing the dragged row on macOS: the 0.8.1 fix relied on `QDrag.exec()` reporting back a `CopyAction`, but that report is not always reliable. The queue table now runs the whole drag itself instead of delegating to Qt's built-in row view drag handler, so the internal row-removal path can never run.
+- Added a confirmation-guarded "Reset queue" (the queue's trash-icon button, and a "Reset coda" entry in the queue's right-click menu) to clear every file from the queue.
+- Added "Rinomina..." to the queue's right-click menu to give an item a custom display name in the queue — cosmetic only, does not touch the file on disk or the output naming.
+- Added a `Duration` column to the queue table, read in the background via `ffprobe` and cached per item, sortable like the other columns.
+- Turned "Informazioni file" into a details dialog with a self-contained preview player (play/pause, ±10s skip, seek, 1x–2x playback speed) that doesn't disturb the main preview panel.
+- Fixed the Transcript Editor overwriting itself mid-batch: finishing any queue item used to force-load that item's output into the editor, discarding whatever the user was reading or editing for a file they hadn't selected. Batch completions now only update the queue's status column; reviewing a finished item is still one click away.
+- Fixed "Open outputs" always opening the app's internal default folder instead of the folder actually chosen for the transcription (the same folder already remembered and reused as the default in the output-folder picker).
+- Completion dialogs now explicitly mention the `.csv` timestamp sidecar when "Timestamped output" produced one, instead of leaving a second file in the output folder unexplained.
+- Fixed a Whisper transcription failure mode where a difficult stretch of audio (noise, silence, low-quality speech) could make the decoder repeat the same phrase for the rest of the file: each segment was being decoded with the previous segment's transcribed text as context, so once a degenerate repeated phrase appeared, it kept reinforcing itself. Each segment is now decoded without that carried-over context (`-mc 0`), matching the standard `condition_on_previous_text=False` mitigation for this failure mode.
+
 ## 0.8.2 - 2026-07-15
 
 - Added an "Open output folder" button to the completion dialogs (single file and queue) that opens the folder containing the generated transcripts.

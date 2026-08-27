@@ -35,10 +35,12 @@ The repository intentionally does not commit runtime binaries, model weights, vi
 - drag & drop media input over the whole left panel (single or multiple files at once, added oldest-to-newest by file date), with a highlighted overlay while dragging
 - visible `Add or Drop files here` button that adds one or more files at once
 - unified queue: every loaded file (drag & drop or the `Add or Drop files here` picker) joins one queue and stays there after transcribing
-- sortable queue table with `File`, `Date`, and `Status` columns — click a column header to sort the queue
+- sortable queue table with `File`, `Duration`, `Date`, and `Status` columns — click a column header to sort the queue; duration is read in the background via `ffprobe` and cached per item
 - manual queue reordering: drag rows, up/down arrow buttons, or right-click → `Sposta su` / `Sposta giù`
+- right-click a queue item → `Rinomina...` to give it a custom display name in the queue (cosmetic only — the file on disk and the transcription output naming are unaffected)
+- right-click a queue item → `Informazioni file` for a details dialog with a built-in preview player (play/pause, ±10s skip, seek, and 1x–2x playback speed) independent from the main preview panel
 - per-file status glyphs in the queue — `○` queued, `▶` running, `✓` done, `✗` failed — so completed files keep a checkmark instead of disappearing
-- queue progress shown as `X / Y` with a per-file status line, plus `Clear done` and `Clear all` queue controls
+- queue progress shown as `X / Y` with a per-file status line, plus `Clear done` and `Reset queue` (confirmation required) queue controls, also available via right-click → `Reset coda`
 - `Transcribe selected` transcribes only the file selected in the queue; `Transcribe queue` processes every not-yet-done file sequentially and skips files already completed
 - `Reset` button to start a new session: empties the queue and clears the media preview, transcript editor, and progress (saved outputs are untouched)
 - output formats: `txt`, `srt`, `vtt`

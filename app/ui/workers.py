@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import traceback
+from pathlib import Path
 
 from PySide6.QtCore import QObject, QRunnable, Signal
 
 from app.core import engine_manager
+from app.core.media_probe import probe_duration
 from app.core.transcriber import Transcriber, TranscriptionOptions
 
 
@@ -185,3 +187,20 @@ class DownloadModelWorker(BaseWorker):
         path = self.manager.download_model(self.model_key, progress_cb=self.signals.progress.emit)
         self.signals.log.emit(f"=== DOWNLOAD MODEL END OK === {path}")
         self.signals.finished.emit(path)
+
+
+class DurationSignals(QObject):
+    finished = Signal(str, object)
+
+
+class DurationProbeWorker(QRunnable):
+    """Reads a media file's duration off the UI thread via ffprobe."""
+
+    def __init__(self, path: Path) -> None:
+        super().__init__()
+        self.path = path
+        self.signals = DurationSignals()
+
+    def run(self) -> None:
+        duration = probe_duration(self.path)
+        self.signals.finished.emit(str(self.path), duration)
