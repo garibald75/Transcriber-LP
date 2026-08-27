@@ -1,6 +1,6 @@
 # Transcriber-LP User Manual
 
-Current version: `0.7.1`
+Current version: `0.8.3`
 
 Versioning starts at `0.1.0` for the first tracked public-ready baseline. The source of truth is `app/version.py`.
 
@@ -39,7 +39,7 @@ Single-file and batch transcription share one **Queue**. Drag and drop (anywhere
 
 When several files are dragged in at once, they are added in chronological order by file date (oldest first).
 
-The queue is a table with three columns: **File**, **Date**, and **Status**. Click any column header to sort the whole queue by that column (click again to reverse the order). You can also reorder the queue manually: drag a row to a new position, use the up/down arrow buttons next to `Remove`, or right-click a row and choose **Sposta su** / **Sposta giù**. Manual reordering replaces any active column sort. Both sorting and reordering are disabled while a transcription is running. Each row's **File** cell shows a status glyph next to the file name:
+The queue is a table with four columns: **File**, **Duration**, **Date**, and **Status**. Duration is read in the background (via `ffprobe`) and fills in shortly after a file is added. Click any column header to sort the whole queue by that column (click again to reverse the order). You can also reorder the queue manually: drag a row to a new position, use the up/down arrow buttons next to `Remove`, or right-click a row and choose **Sposta su** / **Sposta giù**. Manual reordering replaces any active column sort. Both sorting and reordering are disabled while a transcription is running. Each row's **File** cell shows a status glyph next to the file name:
 
 - `○` queued
 - `▶` transcribing
@@ -54,10 +54,15 @@ Queue controls:
 - **Remove** — remove the selected file from the queue.
 - **Move up / Move down** (arrow icons) — move the selected file one position up or down; you can also drag rows to reorder.
 - **Clear done** (✓ icon, bottom-right) — remove all completed (`✓`) files from the queue.
-- **Clear all** (trash icon, bottom-right) — empty the queue.
+- **Reset queue** (trash icon, bottom-right; also right-click → **Reset coda**) — empty the queue, after a confirmation prompt.
 - **Retrieve output** — select a completed item (or double-click it) to load its source media in the preview player and open the generated transcript in the editor.
 
-To see a file's full path and details, hover a row for a tooltip, or right-click it and choose **Informazioni file** for a dialog with the name, full path, status, date, size, and (when present) the output file name and any error.
+Right-click a row for more options:
+
+- **Rinomina...** — give the item a custom display name in the queue. This is cosmetic only: it does not rename the file on disk and does not change the transcription output's file name.
+- **Informazioni file** — a details dialog with the name, full path, status, date, duration, size, and (when present) the output file name and any error, plus a built-in preview player (play/pause, ±10s skip, seek, and 1x–2x playback speed) so you can review the source without disturbing the main preview panel.
+
+Hovering a row also shows its full path as a tooltip.
 
 If multiple queued files share the same base filename, queue output names include a numeric suffix to avoid overwriting earlier files.
 
@@ -71,7 +76,7 @@ The option also saves a `.csv` sidecar next to the main transcript using the sam
 
 When a media file is selected, the right side of the app loads it in the media preview player. Use `Play`, `Stop`, and the seek slider to review the source audio or video while checking the generated text.
 
-When a transcription completes, the generated `txt`, `srt`, or `vtt` file opens automatically in the transcript editor. Correct the text directly and click `Save changes`; confirm the overwrite dialog to write the edits back to the same file.
+When a single-file transcription completes, the generated `txt`, `srt`, or `vtt` file opens automatically in the transcript editor. During a queue run, finished items do **not** auto-open (so they never interrupt text you're already reviewing or editing) — use **Retrieve output** or double-click the row once you want to see a particular result. Correct the text directly and click `Save changes`; confirm the overwrite dialog to write the edits back to the same file.
 
 Use `Open transcript` to load an existing transcript manually.
 
