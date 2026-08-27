@@ -2,6 +2,12 @@
 
 Transcriber-LP follows semantic versioning. The first tracked baseline starts at `0.1.0`.
 
+## 0.8.4 - 2026-08-27
+
+- Added experimental Windows packaging: `Transcriber-LP-windows.spec` and a `.github/workflows/windows-build.yml` CI workflow build the app on a `windows-latest` runner (whisper.cpp compiled from source, `ffmpeg`/`ffprobe` from a static build) and publish it as a downloadable artifact. Not yet manually verified on real Windows hardware — see `docs/WINDOWS_BUILD.md`.
+- `app/core/paths.py` and `app/core/engine_manager.py` now resolve bundled binary names per platform (`.exe` suffix, `third_party/windows/` vendor directory on Windows) instead of assuming macOS filenames everywhere.
+- Windows currently always runs the bundled Whisper engine; the autonomous engine-update check only has macOS releases published, so it will report "up to date" without ever finding a Windows asset (documented limitation, not a bug).
+
 ## 0.8.3 - 2026-08-27
 
 - Fixed queue drag-and-drop still occasionally removing the dragged row on macOS: the 0.8.1 fix relied on `QDrag.exec()` reporting back a `CopyAction`, but that report is not always reliable. The queue table now runs the whole drag itself instead of delegating to Qt's built-in row view drag handler, so the internal row-removal path can never run.

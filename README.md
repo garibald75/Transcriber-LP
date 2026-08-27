@@ -1,12 +1,12 @@
 # Transcriber-LP
 
 [![CI](https://github.com/garibald75/Transcriber-LP/actions/workflows/ci.yml/badge.svg)](https://github.com/garibald75/Transcriber-LP/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.8.3-blue)
+![Version](https://img.shields.io/badge/version-0.8.4-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![AI Speech-to-Text](https://img.shields.io/badge/AI-speech--to--text-7c3aed)
 ![Local First](https://img.shields.io/badge/local--first-on--device%20inference-0f766e)
 
-Current version: `0.8.3`
+Current version: `0.8.4`
 
 An AI-powered, local-first macOS transcription app that turns audio and video into editable text using Whisper, an automatic speech recognition AI model. It runs on-device ML inference through `whisper.cpp`, with FFmpeg media processing and a native PySide6 desktop workflow.
 
@@ -202,16 +202,18 @@ codesign --verify --deep --strict --verbose=2 dist/Transcriber-LP.app
 
 Official packaged releases currently target macOS Apple Silicon.
 
-Linux and Windows users can run Transcriber-LP from source if they provide compatible `ffmpeg`, `ffprobe`, and `whisper-cli` binaries for their platform. Platform-specific packaged builds are not included yet.
+**Windows (experimental):** `Transcriber-LP-windows.spec` and `.github/workflows/windows-build.yml` build the app on a `windows-latest` GitHub Actions runner (whisper.cpp compiled from source, `ffmpeg`/`ffprobe` from a static build) and publish the result as a downloadable workflow artifact. This has not yet been manually verified on a real Windows machine — see `docs/WINDOWS_BUILD.md` for status, how to trigger the build, and known limitations (no autonomous engine updates on Windows yet).
+
+Linux users can run Transcriber-LP from source if they provide compatible `ffmpeg`, `ffprobe`, and `whisper-cli` binaries for their platform. A packaged Linux build is not included yet.
 
 Community contributions for Linux, Windows, Intel macOS, and other packaging targets are welcome. Good contributions should include:
 
-- a documented build script, for example `scripts/build_linux.sh` or `scripts/build_windows.ps1`
-- platform-specific third-party binary locations, for example `third_party/linux/` or `third_party/windows/`
+- a documented build script, for example `scripts/build_linux.sh`
+- platform-specific third-party binary locations, for example `third_party/linux/`
 - updated license and provenance notes for bundled binaries
 - local test notes or CI coverage for the new platform
 
-Until those flows are tested and documented, non-macOS packages should be treated as community-supported rather than official release artifacts.
+Until a platform's flow is tested end-to-end on real hardware, treat its packages as community-supported / experimental rather than official release artifacts.
 
 ## Testing and CI
 
@@ -266,7 +268,7 @@ See `docs/USER_MANUAL.md` for more details on language selection.
 
 ## Notes
 
-- The app currently targets macOS packaging and does not include Windows/Linux installers.
+- macOS is the primary, officially-packaged target. Windows has an experimental CI-built package (see "Other platforms" above); there is no Linux installer yet.
 - The repo is configured to keep binary artifacts out of version control.
 - The UI includes light/dark themes, tooltips, and inline help.
 - The app includes `Help > Open-source licenses` and `docs/THIRD_PARTY_NOTICE.md` to cite third-party owners and licenses.

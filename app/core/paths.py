@@ -41,20 +41,33 @@ def resource_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+def _platform_vendor_dirname() -> str:
+    if sys.platform.startswith("win"):
+        return "windows"
+    return "macos"
+
+
 def _candidate_roots() -> list[Path]:
     root = resource_root()
     return [
         root / "vendor",
-        root / "third_party" / "macos",
+        root / "third_party" / _platform_vendor_dirname(),
     ]
 
 
+def _binary_filename(name: str) -> str:
+    if sys.platform.startswith("win") and not name.lower().endswith(".exe"):
+        return f"{name}.exe"
+    return name
+
+
 def bundled_bin(name: str) -> Path:
+    filename = _binary_filename(name)
     for base in _candidate_roots():
-        candidate = base / name
+        candidate = base / filename
         if candidate.exists():
             return candidate
-    return _candidate_roots()[0] / name
+    return _candidate_roots()[0] / filename
 
 
 def bundled_models_dir() -> Path:

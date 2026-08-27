@@ -23,7 +23,9 @@ from pathlib import Path
 
 import requests
 
-from .paths import app_support_dir, bundled_bin
+from .paths import _binary_filename, app_support_dir, bundled_bin
+
+WHISPER_CLI_NAME = _binary_filename("whisper-cli")
 
 # GitHub repository that publishes prebuilt engine releases (built by CI).
 ENGINE_REPO = "garibald75/Transcriber-LP"
@@ -65,7 +67,7 @@ def _read_marker() -> dict:
 def _installed_dir_valid(dirname) -> bool:
     if not dirname:
         return False
-    return (engine_root() / str(dirname) / "whisper-cli").exists()
+    return (engine_root() / str(dirname) / WHISPER_CLI_NAME).exists()
 
 
 def active_engine_dir() -> Path | None:
@@ -90,7 +92,7 @@ def whisper_cli_path() -> Path:
     """Path to the whisper-cli to run: downloaded engine if installed, else bundled."""
     active = active_engine_dir()
     if active is not None:
-        return active / "whisper-cli"
+        return active / WHISPER_CLI_NAME
     return bundled_bin("whisper-cli")
 
 
@@ -196,20 +198,23 @@ def _safe_extract(tar: tarfile.TarFile, dest: Path) -> None:
 
 
 def _locate_engine_files(extract_dir: Path) -> Path:
-    if (extract_dir / "whisper-cli").exists():
+    if (extract_dir / WHISPER_CLI_NAME).exists():
         return extract_dir
     for child in sorted(extract_dir.iterdir()):
-        if child.is_dir() and (child / "whisper-cli").exists():
+        if child.is_dir() and (child / WHISPER_CLI_NAME).exists():
             return child
-    raise FileNotFoundError("whisper-cli not found in engine archive")
+    raise FileNotFoundError(f"{WHISPER_CLI_NAME} not found in engine archive")
 
 
 def _post_install(dest: Path) -> None:
-    cli = dest / "whisper-cli"
+    cli = dest / WHISPER_CLI_NAME
     if cli.exists():
         cli.chmod(cli.stat().st_mode | 0o111)
+    if platform.system() != "Darwin":
+        return
     # Strip quarantine so the freshly downloaded binary can run, matching how the
-    # app bundle itself is de-quarantined after install.
+    # app bundle itself is de-quarantined after install. macOS-only: Windows has
+    # no quarantine xattr and no xattr binary to call.
     try:
         subprocess.run(
             ["xattr", "-dr", "com.apple.quarantine", str(dest)],
