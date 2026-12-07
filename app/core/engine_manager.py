@@ -24,6 +24,7 @@ from pathlib import Path
 import requests
 
 from .paths import _binary_filename, app_support_dir, bundled_bin
+from app.i18n import _
 
 WHISPER_CLI_NAME = _binary_filename("whisper-cli")
 
@@ -193,7 +194,7 @@ def _safe_extract(tar: tarfile.TarFile, dest: Path) -> None:
     for member in tar.getmembers():
         target = (base / member.name).resolve()
         if base != target and base not in target.parents:
-            raise ValueError(f"Unsafe path in engine archive: {member.name}")
+            raise ValueError(_("Unsafe path in engine archive: {name}").format(name=member.name))
     tar.extractall(base)
 
 
@@ -203,7 +204,7 @@ def _locate_engine_files(extract_dir: Path) -> Path:
     for child in sorted(extract_dir.iterdir()):
         if child.is_dir() and (child / WHISPER_CLI_NAME).exists():
             return child
-    raise FileNotFoundError(f"{WHISPER_CLI_NAME} not found in engine archive")
+    raise FileNotFoundError(_("{name} not found in engine archive").format(name=WHISPER_CLI_NAME))
 
 
 def _post_install(dest: Path) -> None:
@@ -254,7 +255,9 @@ def download_and_install(info: dict, progress_cb=None, timeout: int = _TIMEOUT) 
             actual = _sha256_file(tar_path).lower()
             if actual != expected:
                 raise ValueError(
-                    f"Engine checksum mismatch: expected {expected}, got {actual}"
+                    _("Engine checksum mismatch: expected {expected}, got {actual}").format(
+                        expected=expected, actual=actual
+                    )
                 )
 
         extract_dir = tmp_dir / "extract"

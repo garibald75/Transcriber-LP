@@ -90,5 +90,7 @@ app = BUNDLE(
     info_plist={
         'CFBundleShortVersionString': version,
         'CFBundleVersion': version,
+        'CFBundleDevelopmentRegion': 'it',
+        'CFBundleLocalizations': ['it', 'en'],
     },
 )

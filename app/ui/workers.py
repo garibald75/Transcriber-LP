@@ -8,6 +8,7 @@ from PySide6.QtCore import QObject, QRunnable, Signal
 from app.core import engine_manager
 from app.core.media_probe import probe_duration
 from app.core.transcriber import Transcriber, TranscriptionOptions
+from app.i18n import _
 
 
 class WorkerSignals(QObject):
@@ -121,7 +122,7 @@ class EngineUpdateCheckWorker(BaseWorker):
             info = engine_manager.update_available()
         except Exception as exc:
             # A failed update check must never disrupt the app; just log it.
-            self.signals.log.emit(f"Engine update check skipped: {exc}")
+            self.signals.log.emit(_("Engine update check skipped: {error}").format(error=exc))
             info = None
         self.signals.finished.emit(info)
 
@@ -154,7 +155,7 @@ class ModelUpdateCheckWorker(BaseWorker):
         try:
             updates = self.manager.check_model_updates()
         except Exception as exc:
-            self.signals.log.emit(f"Model update check skipped: {exc}")
+            self.signals.log.emit(_("Model update check skipped: {error}").format(error=exc))
             updates = []
         self.signals.finished.emit(updates)
 

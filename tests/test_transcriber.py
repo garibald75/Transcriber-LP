@@ -3,6 +3,21 @@ from tempfile import TemporaryDirectory
 from pathlib import Path
 
 from app.core.transcriber import Transcriber
+from app.i18n import current_language, set_language
+
+
+_previous_language = None
+
+
+def setUpModule():
+    # Error and warning texts are asserted in English: pin the UI language.
+    global _previous_language
+    _previous_language = current_language()
+    set_language("en")
+
+
+def tearDownModule():
+    set_language(_previous_language)
 
 
 class TranscriberOutputPathTests(unittest.TestCase):

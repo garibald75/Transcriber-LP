@@ -1,12 +1,12 @@
 # Transcriber-LP
 
 [![CI](https://github.com/garibald75/Transcriber-LP/actions/workflows/ci.yml/badge.svg)](https://github.com/garibald75/Transcriber-LP/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.8.6-blue)
+![Version](https://img.shields.io/badge/version-0.9.0-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![AI Speech-to-Text](https://img.shields.io/badge/AI-speech--to--text-7c3aed)
 ![Local First](https://img.shields.io/badge/local--first-on--device%20inference-0f766e)
 
-Current version: `0.8.6`
+Current version: `0.9.0`
 
 An AI-powered, local-first macOS transcription app that turns audio and video into editable text using Whisper, an automatic speech recognition AI model. It runs on-device ML inference through `whisper.cpp`, with FFmpeg media processing and a native PySide6 desktop workflow.
 
@@ -37,10 +37,10 @@ The repository intentionally does not commit runtime binaries, model weights, vi
 - unified queue: every loaded file (drag & drop or the `Add or Drop files here` picker) joins one queue and stays there after transcribing
 - sortable queue table with `File`, `Duration`, `Date`, and `Status` columns — click a column header to sort the queue; duration is read in the background via `ffprobe` and cached per item
 - manual queue reordering: drag rows, up/down arrow buttons, or right-click → `Sposta su` / `Sposta giù`
-- right-click a queue item → `Rinomina...` to give it a custom display name in the queue (cosmetic only — the file on disk and the transcription output naming are unaffected)
-- right-click a queue item → `Informazioni file` for a details dialog with a built-in preview player (play/pause, ±10s skip, seek, and 1x–2x playback speed) independent from the main preview panel
+- right-click a queue item → `Rename...` (IT: `Rinomina...`) to give it a custom display name in the queue (cosmetic only — the file on disk and the transcription output naming are unaffected)
+- right-click a queue item → `File info` (IT: `Informazioni file`) for a details dialog with a built-in preview player (play/pause, ±10s skip, seek, and 1x–2x playback speed) independent from the main preview panel
 - per-file status glyphs in the queue — `○` queued, `▶` running, `✓` done, `✗` failed — so completed files keep a checkmark instead of disappearing
-- queue progress shown as `X / Y` with a per-file status line, plus `Clear done` and `Reset queue` (confirmation required) queue controls, also available via right-click → `Reset coda`
+- queue progress shown as `X / Y` with a per-file status line, plus `Clear done` and `Reset queue` (confirmation required) queue controls, also available via right-click → `Reset queue`
 - `Transcribe selected` transcribes only the file selected in the queue; `Transcribe queue` processes every not-yet-done file sequentially and skips files already completed
 - `Reset` button to start a new session: empties the queue and clears the media preview, transcript editor, and progress (saved outputs are untouched)
 - output formats: `txt`, `srt`, `vtt`
@@ -58,6 +58,7 @@ The repository intentionally does not commit runtime binaries, model weights, vi
 - queue status logging and output retrieval for completed queue items
 - stop/cancel for running jobs
 - light/dark theme switch from `View > Theme`
+- Italian (default) and English interface, switchable from `Settings > Language` (applied on restart, with a "Restart now" option)
 - runtime help manual and open-source notice dialog
 - GitHub CI for syntax and unit-test validation
 

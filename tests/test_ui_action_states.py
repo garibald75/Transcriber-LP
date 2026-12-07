@@ -13,6 +13,8 @@ if not CI_LINUX:
 
     from app.ui.main_window import MainWindow
 
+from app.i18n import current_language, set_language
+
 
 @unittest.skipIf(
     CI_LINUX,
@@ -24,12 +26,16 @@ class UiActionStateTests(unittest.TestCase):
         cls.app = QApplication.instance() or QApplication(sys.argv)
 
     def setUp(self):
+        # UI texts are asserted in English: pin the language before building.
+        self._previous_language = current_language()
+        set_language("en")
         self.window = MainWindow()
         self.window.model_combo.clear()
         self.window.sync_action_controls()
 
     def tearDown(self):
         self.window.close()
+        set_language(self._previous_language)
 
     def test_transcribe_requires_file_and_model(self):
         self.assertFalse(self.window.transcribe_btn.isEnabled())

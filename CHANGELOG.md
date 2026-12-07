@@ -2,6 +2,15 @@
 
 Transcriber-LP follows semantic versioning. The first tracked baseline starts at `0.1.0`.
 
+## 0.9.0 - 2026-12-07
+
+- The interface is now bilingual: Italian (default) and English. Every window, dialog, menu, user-facing error message and the built-in manual are available in both languages, replacing the previous mix of English and Italian labels.
+- Added `Settings > Language` (`Impostazioni > Lingua`) with `Italiano` / `English`. The choice is saved and applied on restart; a "Restart now" option relaunches the app immediately (not while a transcription or download is running).
+- Qt's standard dialog buttons (OK, Cancel, ...) follow the interface language, and the macOS bundle now declares Italian and English localizations so native panels can follow too.
+- Queue status labels (Queued, Done, Failed, ...) are translated for display only; colors, sorting and "Clear done" keep using internal status keys, so switching language cannot change their behavior.
+- Repetition-loop warnings appended to `.txt` outputs are written in the interface language.
+- Added tests that fail if any interface text lacks an Italian translation or if translations and source texts use different placeholders.
+
 ## 0.8.6 - 2026-12-07
 
 - Removed the "macOS security & permissions" button and the "If macOS blocks the new engine..." note from the "Engine updated" dialog. The app already strips quarantine from the downloaded engine, so the button showed up after every update without being needed. The same guide is still available from `Help > macOS security & permissions...`.

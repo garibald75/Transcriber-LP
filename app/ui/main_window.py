@@ -10,6 +10,7 @@ from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -56,6 +57,17 @@ from app.core.paths import outputs_dir
 from app.core.transcriber import TranscriptionOptions
 from app.ui.widgets import DropArea, file_date
 from app.core import engine_manager
+from app.i18n import (
+    LANGUAGE_LABELS,
+    SETTINGS_KEY as LANGUAGE_SETTINGS_KEY,
+    SUPPORTED_LANGUAGES,
+    N_,
+    _,
+    current_language,
+    normalize_language,
+)
+from app.ui.help_text import manual_text
+from app.ui.restart import launch_detached, restart_command
 from app.ui.workers import (
     BatchTranscribeWorker,
     DownloadModelWorker,
@@ -224,13 +236,33 @@ QUEUE_STATUS_DISPLAY = {
     "failed": ("✗", "danger_bg"),
     "cancelled": ("⊘", "muted"),
 }
+# Internal status key -> English source label. Only the label is translated,
+# at display time (see _queue_status_label); logic always uses the keys.
 QUEUE_STATUS_LABEL = {
-    "queued": "Queued",
-    "running": "Transcribing",
-    "done": "Done",
-    "failed": "Failed",
-    "cancelled": "Cancelled",
+    "queued": N_("Queued"),
+    "running": N_("Transcribing"),
+    "done": N_("Done"),
+    "failed": N_("Failed"),
+    "cancelled": N_("Cancelled"),
 }
+
+# Internal model source value (from ModelManager) -> English source label.
+MODEL_SOURCE_LABEL = {
+    "downloaded": N_("downloaded"),
+    "bundled": N_("bundled"),
+}
+
+
+def _queue_status_label(status: str, default: str | None = None) -> str:
+    label = QUEUE_STATUS_LABEL.get(status)
+    if label is None:
+        return status if default is None else default
+    return _(label)
+
+
+def _model_source_label(source: str) -> str:
+    label = MODEL_SOURCE_LABEL.get(source)
+    return _(label) if label is not None else source
 
 
 class ComboPopupHoverFilter(QObject):
@@ -635,11 +667,11 @@ class QueueItemPreviewDialog(QDialog):
             self.rewind_btn = QPushButton()
             self.rewind_btn.setProperty("role", "secondary")
             self.rewind_btn.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaSeekBackward))
-            self.rewind_btn.setToolTip("Riavvolgi di 10 secondi.")
+            self.rewind_btn.setToolTip(_("Rewind 10 seconds."))
             self.rewind_btn.clicked.connect(lambda: self._seek_relative(-10000))
             controls_row.addWidget(self.rewind_btn)
 
-            self.play_pause_btn = QPushButton("Play")
+            self.play_pause_btn = QPushButton(_("Play"))
             self.play_pause_btn.setProperty("role", "secondary")
             self.play_pause_btn.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaPlay))
             self.play_pause_btn.clicked.connect(self._toggle_playback)
@@ -648,7 +680,7 @@ class QueueItemPreviewDialog(QDialog):
             self.forward_btn = QPushButton()
             self.forward_btn.setProperty("role", "secondary")
             self.forward_btn.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaSeekForward))
-            self.forward_btn.setToolTip("Avanti veloce di 10 secondi.")
+            self.forward_btn.setToolTip(_("Fast-forward 10 seconds."))
             self.forward_btn.clicked.connect(lambda: self._seek_relative(10000))
             controls_row.addWidget(self.forward_btn)
 
@@ -659,7 +691,7 @@ class QueueItemPreviewDialog(QDialog):
             self.media_slider = QSlider(Qt.Orientation.Horizontal)
             self.media_slider.setRange(0, 0)
             self.media_slider.sliderMoved.connect(self._seek_absolute)
-            self.media_slider.setToolTip("Vai a un punto specifico del media.")
+            self.media_slider.setToolTip(_("Jump to a specific point in the media."))
             controls_row.addWidget(self.media_slider, stretch=1)
 
             self.duration_label = QLabel("00:00")
@@ -669,7 +701,7 @@ class QueueItemPreviewDialog(QDialog):
             self.speed_combo = QComboBox()
             for rate in self.PLAYBACK_RATES:
                 self.speed_combo.addItem(f"{rate:g}x", rate)
-            self.speed_combo.setToolTip("Velocità di riproduzione.")
+            self.speed_combo.setToolTip(_("Playback speed."))
             self.speed_combo.currentIndexChanged.connect(self._on_speed_changed)
             controls_row.addWidget(self.speed_combo)
 
@@ -685,13 +717,13 @@ class QueueItemPreviewDialog(QDialog):
             self.media_player.errorOccurred.connect(self._on_media_error)
             self.media_player.setSource(QUrl.fromLocalFile(str(media_path)))
         elif media_path is not None:
-            missing_label = QLabel("File non trovato: anteprima non disponibile.")
+            missing_label = QLabel(_("File not found: preview unavailable."))
             missing_label.setWordWrap(True)
             layout.addWidget(missing_label)
 
         button_row = QHBoxLayout()
         button_row.addStretch(1)
-        close_btn = QPushButton("Chiudi")
+        close_btn = QPushButton(_("Close"))
         close_btn.setProperty("role", "primary")
         close_btn.clicked.connect(self.accept)
         button_row.addWidget(close_btn)
@@ -730,7 +762,7 @@ class QueueItemPreviewDialog(QDialog):
 
     def _on_playback_state_changed(self, state) -> None:
         is_playing = state == QMediaPlayer.PlaybackState.PlayingState
-        self.play_pause_btn.setText("Pause" if is_playing else "Play")
+        self.play_pause_btn.setText(_("Pause") if is_playing else _("Play"))
         icon = QStyle.StandardPixmap.SP_MediaPause if is_playing else QStyle.StandardPixmap.SP_MediaPlay
         self.play_pause_btn.setIcon(self.style().standardIcon(icon))
 
@@ -795,51 +827,85 @@ class MainWindow(QMainWindow):
 
     def _build_ui(self) -> None:
         menu_bar = self.menuBar()
-        view_menu = menu_bar.addMenu("View")
-        theme_menu = view_menu.addMenu("Theme")
+        view_menu = menu_bar.addMenu(_("View"))
+        theme_menu = view_menu.addMenu(_("Theme"))
         self.theme_actions = QActionGroup(self)
         self.theme_actions.setExclusive(True)
 
-        self.light_theme_action = QAction("Light", self)
+        self.light_theme_action = QAction(_("Light"), self)
         self.light_theme_action.setCheckable(True)
         self.light_theme_action.triggered.connect(lambda: self.set_theme("light"))
         self.theme_actions.addAction(self.light_theme_action)
         theme_menu.addAction(self.light_theme_action)
 
-        self.dark_theme_action = QAction("Dark", self)
+        self.dark_theme_action = QAction(_("Dark"), self)
         self.dark_theme_action.setCheckable(True)
         self.dark_theme_action.triggered.connect(lambda: self.set_theme("dark"))
         self.theme_actions.addAction(self.dark_theme_action)
         theme_menu.addAction(self.dark_theme_action)
 
-        settings_menu = menu_bar.addMenu("Settings")
-        model_settings_action = QAction("Model downloads...", self)
+        settings_menu = menu_bar.addMenu(_("Settings"))
+        model_settings_action = QAction(_("Model downloads..."), self)
         model_settings_action.triggered.connect(self.show_model_settings)
         settings_menu.addAction(model_settings_action)
-        engine_update_action = QAction("Check for Whisper engine updates...", self)
+        engine_update_action = QAction(_("Check for Whisper engine updates..."), self)
         engine_update_action.triggered.connect(lambda: self.check_engine_updates(manual=True))
         settings_menu.addAction(engine_update_action)
-        model_update_action = QAction("Check for model updates...", self)
+        model_update_action = QAction(_("Check for model updates..."), self)
         model_update_action.triggered.connect(lambda: self.check_model_updates(manual=True))
         settings_menu.addAction(model_update_action)
         settings_menu.addSeparator()
-        advanced_settings_action = QAction("Advanced transcription settings...", self)
+        advanced_settings_action = QAction(_("Advanced transcription settings..."), self)
         advanced_settings_action.triggered.connect(self.show_advanced_settings)
         settings_menu.addAction(advanced_settings_action)
+        settings_menu.addSeparator()
+        language_menu = settings_menu.addMenu(_("Language"))
+        self.language_actions = QActionGroup(self)
+        self.language_actions.setExclusive(True)
+        self.language_action_by_code: dict[str, QAction] = {}
+        for code in SUPPORTED_LANGUAGES:
+            # "Italiano" / "English" stay the same in every UI language.
+            language_action = QAction(LANGUAGE_LABELS[code], self)
+            language_action.setCheckable(True)
+            language_action.setChecked(code == current_language())
+            language_action.triggered.connect(
+                lambda _checked=False, code=code: self.choose_language(code)
+            )
+            self.language_actions.addAction(language_action)
+            language_menu.addAction(language_action)
+            self.language_action_by_code[code] = language_action
 
-        help_menu = menu_bar.addMenu("Help")
-        help_action = QAction("Show manual", self)
+        help_menu = menu_bar.addMenu(_("Help"))
+        help_action = QAction(_("Show manual"), self)
         help_action.triggered.connect(self.show_help)
         help_menu.addAction(help_action)
-        security_action = QAction("macOS security & permissions...", self)
+        security_action = QAction(_("macOS security & permissions..."), self)
         security_action.triggered.connect(self.show_security_help)
         help_menu.addAction(security_action)
-        licenses_action = QAction("Open-source licenses", self)
+        licenses_action = QAction(_("Open-source licenses"), self)
         licenses_action.triggered.connect(self.show_open_source_notices)
         help_menu.addAction(licenses_action)
-        about_action = QAction(f"About Transcriber-LP {APP_VERSION}", self)
+        about_action = QAction(_("About Transcriber-LP {version}").format(version=APP_VERSION), self)
         about_action.triggered.connect(self.show_about)
         help_menu.addAction(about_action)
+
+        # Pin the macOS menu roles. Qt otherwise guesses them from the action
+        # text, so a translated label could change which items move into the
+        # application menu. These match what the English labels always got.
+        for menu_action in (
+            self.light_theme_action,
+            self.dark_theme_action,
+            model_settings_action,
+            engine_update_action,
+            model_update_action,
+            advanced_settings_action,
+            *self.language_action_by_code.values(),
+            help_action,
+            security_action,
+            licenses_action,
+        ):
+            menu_action.setMenuRole(QAction.MenuRole.NoRole)
+        about_action.setMenuRole(QAction.MenuRole.AboutRole)
 
         central = QWidget()
         central.setObjectName("appRoot")
@@ -872,15 +938,15 @@ class MainWindow(QMainWindow):
         left_layout.setContentsMargins(0, 0, 14, 0)
         left_layout.setSpacing(6)
 
-        self.browse_btn = QPushButton("Add or Drop files here")
+        self.browse_btn = QPushButton(_("Add or Drop files here"))
         self.browse_btn.setObjectName("browseButton")
         self.browse_btn.setProperty("role", "secondary")
         self.browse_btn.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_DialogOpenButton))
         self.browse_btn.clicked.connect(self.browse_file)
-        self.browse_btn.setToolTip("Add one or more media files to the queue: pick them, or drag and drop them anywhere on this panel.")
+        self.browse_btn.setToolTip(_("Add one or more media files to the queue: pick them, or drag and drop them anywhere on this panel."))
         left_layout.addWidget(self.browse_btn)
 
-        batch_box = QGroupBox("Queue")
+        batch_box = QGroupBox(_("Queue"))
         batch_box.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         batch_layout = QVBoxLayout(batch_box)
         batch_layout.setContentsMargins(16, 16, 16, 12)
@@ -889,7 +955,7 @@ class MainWindow(QMainWindow):
         self.batch_list = QueueTable(0, 4)
         self.batch_list.setObjectName("queueTable")
         self.batch_list.row_move_handler = self.move_queue_row
-        self.batch_list.setHorizontalHeaderLabels(["File", "Duration", "Date", "Status"])
+        self.batch_list.setHorizontalHeaderLabels([_("File"), _("Duration"), _("Date"), _("Status")])
         self.batch_list.setMinimumHeight(64)
         self.batch_list.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.batch_list.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -911,18 +977,20 @@ class MainWindow(QMainWindow):
         self.batch_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.batch_list.customContextMenuRequested.connect(self.show_queue_context_menu)
         self.batch_list.setToolTip(
-            "Loaded media files. Click a column header to sort, or drag rows to reorder. "
-            "Completed files stay here with a ✓ checkmark."
+            _(
+                "Loaded media files. Click a column header to sort, or drag rows to reorder. "
+                "Completed files stay here with a ✓ checkmark."
+            )
         )
         batch_layout.addWidget(self.batch_list, stretch=1)
 
         batch_row_one = QHBoxLayout()
         batch_row_one.setSpacing(8)
-        self.remove_batch_btn = QPushButton("Remove")
+        self.remove_batch_btn = QPushButton(_("Remove"))
         self.remove_batch_btn.setProperty("role", "secondary")
         self.remove_batch_btn.clicked.connect(self.remove_selected_batch_item)
         self.remove_batch_btn.setEnabled(False)
-        self.remove_batch_btn.setToolTip("Remove the selected item from the queue.")
+        self.remove_batch_btn.setToolTip(_("Remove the selected item from the queue."))
         batch_row_one.addWidget(self.remove_batch_btn)
 
         self.move_up_btn = QPushButton()
@@ -932,7 +1000,7 @@ class MainWindow(QMainWindow):
         self.move_up_btn.clicked.connect(lambda: self.move_selected_queue_item(-1))
         self.move_up_btn.setEnabled(False)
         self.move_up_btn.setFixedWidth(42)
-        self.move_up_btn.setToolTip("Move the selected file up in the queue. You can also drag rows to reorder.")
+        self.move_up_btn.setToolTip(_("Move the selected file up in the queue. You can also drag rows to reorder."))
         batch_row_one.addWidget(self.move_up_btn)
 
         self.move_down_btn = QPushButton()
@@ -942,7 +1010,7 @@ class MainWindow(QMainWindow):
         self.move_down_btn.clicked.connect(lambda: self.move_selected_queue_item(1))
         self.move_down_btn.setEnabled(False)
         self.move_down_btn.setFixedWidth(42)
-        self.move_down_btn.setToolTip("Move the selected file down in the queue. You can also drag rows to reorder.")
+        self.move_down_btn.setToolTip(_("Move the selected file down in the queue. You can also drag rows to reorder."))
         batch_row_one.addWidget(self.move_down_btn)
 
         batch_row_one.addStretch(1)
@@ -954,7 +1022,7 @@ class MainWindow(QMainWindow):
         self.clear_done_btn.clicked.connect(self.clear_done_items)
         self.clear_done_btn.setEnabled(False)
         self.clear_done_btn.setFixedWidth(42)
-        self.clear_done_btn.setToolTip("Clear done — remove completed (✓) files from the queue.")
+        self.clear_done_btn.setToolTip(_("Clear done — remove completed (✓) files from the queue."))
         batch_row_one.addWidget(self.clear_done_btn)
 
         self.clear_batch_btn = QPushButton()
@@ -964,30 +1032,30 @@ class MainWindow(QMainWindow):
         self.clear_batch_btn.clicked.connect(self.clear_batch_queue)
         self.clear_batch_btn.setEnabled(False)
         self.clear_batch_btn.setFixedWidth(42)
-        self.clear_batch_btn.setToolTip("Reset queue — remove every file from the queue (asks for confirmation).")
+        self.clear_batch_btn.setToolTip(_("Reset queue — remove every file from the queue (asks for confirmation)."))
         batch_row_one.addWidget(self.clear_batch_btn)
         batch_layout.addLayout(batch_row_one)
 
         batch_row_two = QHBoxLayout()
         batch_row_two.setSpacing(8)
-        self.batch_transcribe_btn = QPushButton("Transcribe queue")
+        self.batch_transcribe_btn = QPushButton(_("Transcribe queue"))
         self.batch_transcribe_btn.setProperty("role", "primary")
         self.batch_transcribe_btn.clicked.connect(self.start_batch_transcription)
         self.batch_transcribe_btn.setEnabled(False)
-        self.batch_transcribe_btn.setToolTip("Transcribe every not-yet-done file in the queue sequentially.")
+        self.batch_transcribe_btn.setToolTip(_("Transcribe every not-yet-done file in the queue sequentially."))
         batch_row_two.addWidget(self.batch_transcribe_btn)
 
-        self.retrieve_batch_btn = QPushButton("Retrieve output")
+        self.retrieve_batch_btn = QPushButton(_("Retrieve output"))
         self.retrieve_batch_btn.setProperty("role", "secondary")
         self.retrieve_batch_btn.clicked.connect(self.retrieve_batch_output)
         self.retrieve_batch_btn.setEnabled(False)
-        self.retrieve_batch_btn.setToolTip("Open the selected completed output in the transcript editor.")
+        self.retrieve_batch_btn.setToolTip(_("Open the selected completed output in the transcript editor."))
         batch_row_two.addWidget(self.retrieve_batch_btn)
         batch_layout.addLayout(batch_row_two)
 
         left_layout.addWidget(batch_box, stretch=2)
 
-        settings_box = QGroupBox("⚙ Settings")
+        settings_box = QGroupBox(_("⚙ Settings"))
         settings_layout = QVBoxLayout(settings_box)
         settings_layout.setContentsMargins(16, 16, 16, 12)
         settings_layout.setSpacing(8)
@@ -1012,36 +1080,36 @@ class MainWindow(QMainWindow):
 
         self.output_combo = DesignComboBox()
         self.output_combo.addItems(["txt", "srt", "vtt"])
-        self.output_combo.setToolTip("Choose the output subtitle/text format for the transcription.")
-        add_settings_row("Output format", self.output_combo)
-        self.save_timestamps_checkbox = XCheckBox("Timestamped output")
+        self.output_combo.setToolTip(_("Choose the output subtitle/text format for the transcription."))
+        add_settings_row(_("Output format"), self.output_combo)
+        self.save_timestamps_checkbox = XCheckBox(_("Timestamped output"))
         self.save_timestamps_checkbox.setMinimumHeight(DESIGN_TOKENS["control"]["min_height"])
         self.save_timestamps_checkbox.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.save_timestamps_checkbox.setChecked(self._settings_bool("export/save_timestamps", False))
         self.save_timestamps_checkbox.setToolTip(
-            "For TXT, add timecodes to each transcript line. SRT and VTT already include timecodes. Also saves a CSV sidecar."
+            _("For TXT, add timecodes to each transcript line. SRT and VTT already include timecodes. Also saves a CSV sidecar.")
         )
         self.save_timestamps_checkbox.toggled.connect(
             lambda enabled: self.settings.setValue("export/save_timestamps", enabled)
         )
-        add_settings_row("Timestamp output", self.save_timestamps_checkbox)
+        add_settings_row(_("Timestamp output"), self.save_timestamps_checkbox)
 
         self.model_combo = DesignComboBox()
         self.model_combo.empty_click_handler = self.show_model_settings
-        self.model_combo.setToolTip("Current transcription model. If none is installed, click to open model downloads.")
+        self.model_combo.setToolTip(_("Current transcription model. If none is installed, click to open model downloads."))
         self.source_language_combo = DesignComboBox()
-        self.source_language_combo.addItem("Auto-detect", "auto")
-        self.source_language_combo.addItem("Italian", "it")
-        self.source_language_combo.addItem("English", "en")
-        self.source_language_combo.addItem("Spanish", "es")
-        self.source_language_combo.addItem("Portuguese", "pt")
-        self.source_language_combo.addItem("French", "fr")
-        self.source_language_combo.addItem("German", "de")
-        self.source_language_combo.setToolTip("Force the source language for transcription, or use auto-detection.")
+        self.source_language_combo.addItem(_("Auto-detect"), "auto")
+        self.source_language_combo.addItem(_("Italian"), "it")
+        self.source_language_combo.addItem(_("English"), "en")
+        self.source_language_combo.addItem(_("Spanish"), "es")
+        self.source_language_combo.addItem(_("Portuguese"), "pt")
+        self.source_language_combo.addItem(_("French"), "fr")
+        self.source_language_combo.addItem(_("German"), "de")
+        self.source_language_combo.setToolTip(_("Force the source language for transcription, or use auto-detection."))
         self.target_language_combo = DesignComboBox()
-        self.target_language_combo.addItem("Keep original language", "as_source")
-        self.target_language_combo.addItem("Translate to English", "english")
-        self.target_language_combo.setToolTip("Choose whether to keep the original language or translate the transcript into English.")
+        self.target_language_combo.addItem(_("Keep original language"), "as_source")
+        self.target_language_combo.addItem(_("Translate to English"), "english")
+        self.target_language_combo.setToolTip(_("Choose whether to keep the original language or translate the transcript into English."))
         self.styled_combos = []
         for combo in (
             self.output_combo,
@@ -1051,39 +1119,41 @@ class MainWindow(QMainWindow):
         ):
             self._configure_combo(combo)
 
-        add_settings_row("Current Model", self.model_combo)
-        add_settings_row("Source language", self.source_language_combo)
-        add_settings_row("Translation target", self.target_language_combo)
+        add_settings_row(_("Current Model"), self.model_combo)
+        add_settings_row(_("Source language"), self.source_language_combo)
+        add_settings_row(_("Translation target"), self.target_language_combo)
 
         left_layout.addWidget(settings_box)
 
         button_row = QHBoxLayout()
         button_row.setSpacing(8)
-        self.transcribe_btn = QPushButton("Transcribe")
+        self.transcribe_btn = QPushButton(_("Transcribe"))
         self.transcribe_btn.setProperty("role", "primary")
         self.transcribe_btn.clicked.connect(self.start_transcription)
-        self.transcribe_btn.setToolTip("Start the transcription process for the selected file.")
+        self.transcribe_btn.setToolTip(_("Start the transcription process for the selected file."))
         button_row.addWidget(self.transcribe_btn)
 
-        self.stop_btn = QPushButton("Stop")
+        self.stop_btn = QPushButton(_("Stop"))
         self.stop_btn.setProperty("role", "danger")
         self.stop_btn.clicked.connect(self.stop_transcription)
         self.stop_btn.setEnabled(False)
-        self.stop_btn.setToolTip("Cancel the currently running transcription.")
+        self.stop_btn.setToolTip(_("Cancel the currently running transcription."))
         button_row.addWidget(self.stop_btn)
 
-        self.open_output_btn = QPushButton("Open outputs")
+        self.open_output_btn = QPushButton(_("Open outputs"))
         self.open_output_btn.setProperty("role", "secondary")
         self.open_output_btn.clicked.connect(self.open_outputs)
-        self.open_output_btn.setToolTip("Open the folder where transcription outputs are saved.")
+        self.open_output_btn.setToolTip(_("Open the folder where transcription outputs are saved."))
         button_row.addWidget(self.open_output_btn)
 
-        self.reset_btn = QPushButton("Reset")
+        self.reset_btn = QPushButton(_("Reset"))
         self.reset_btn.setProperty("role", "secondary")
         self.reset_btn.clicked.connect(self.reset_workspace)
         self.reset_btn.setToolTip(
-            "Start a new session: clear the queue, media preview, transcript editor and progress. "
-            "Output files already saved on disk are not affected."
+            _(
+                "Start a new session: clear the queue, media preview, transcript editor and progress. "
+                "Output files already saved on disk are not affected."
+            )
         )
         button_row.addWidget(self.reset_btn)
         left_layout.addLayout(button_row)
@@ -1092,13 +1162,13 @@ class MainWindow(QMainWindow):
         self.progress.setRange(0, 1)
         self.progress.setValue(0)
         self.progress.setTextVisible(True)
-        self.progress.setToolTip("Shows the current progress of downloads or transcription.")
+        self.progress.setToolTip(_("Shows the current progress of downloads or transcription."))
         left_layout.addWidget(self.progress)
 
-        self.progress_label = QLabel("Ready")
+        self.progress_label = QLabel(_("Ready"))
         self.progress_label.setObjectName("progressLabel")
         self.progress_label.setWordWrap(True)
-        self.progress_label.setToolTip("Current status of the application.")
+        self.progress_label.setToolTip(_("Current status of the application."))
         left_layout.addWidget(self.progress_label)
 
         right = QWidget()
@@ -1113,7 +1183,7 @@ class MainWindow(QMainWindow):
         review_splitter.setChildrenCollapsible(False)
         right_layout.addWidget(review_splitter, stretch=1)
 
-        media_box = QGroupBox("Media Preview")
+        media_box = QGroupBox(_("Media Preview"))
         media_box.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         media_layout = QVBoxLayout(media_box)
         media_layout.setContentsMargins(16, 20, 16, 14)
@@ -1126,20 +1196,20 @@ class MainWindow(QMainWindow):
 
         player_row = QHBoxLayout()
         player_row.setSpacing(8)
-        self.play_pause_btn = QPushButton("Play")
+        self.play_pause_btn = QPushButton(_("Play"))
         self.play_pause_btn.setProperty("role", "secondary")
         self.play_pause_btn.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaPlay))
         self.play_pause_btn.setEnabled(False)
         self.play_pause_btn.clicked.connect(self.toggle_playback)
-        self.play_pause_btn.setToolTip("Play or pause the selected source media.")
+        self.play_pause_btn.setToolTip(_("Play or pause the selected source media."))
         player_row.addWidget(self.play_pause_btn)
 
-        self.media_stop_btn = QPushButton("Stop")
+        self.media_stop_btn = QPushButton(_("Stop"))
         self.media_stop_btn.setProperty("role", "secondary")
         self.media_stop_btn.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaStop))
         self.media_stop_btn.setEnabled(False)
         self.media_stop_btn.clicked.connect(self.stop_media)
-        self.media_stop_btn.setToolTip("Stop media playback.")
+        self.media_stop_btn.setToolTip(_("Stop media playback."))
         player_row.addWidget(self.media_stop_btn)
 
         self.position_label = QLabel("00:00")
@@ -1150,7 +1220,7 @@ class MainWindow(QMainWindow):
         self.media_slider.setEnabled(False)
         self.media_slider.setRange(0, 0)
         self.media_slider.sliderMoved.connect(self.seek_media)
-        self.media_slider.setToolTip("Seek through the selected source media.")
+        self.media_slider.setToolTip(_("Seek through the selected source media."))
         player_row.addWidget(self.media_slider, stretch=1)
 
         self.duration_label = QLabel("00:00")
@@ -1168,41 +1238,41 @@ class MainWindow(QMainWindow):
         self.media_player.playbackStateChanged.connect(self.on_playback_state_changed)
         self.media_player.errorOccurred.connect(self.on_media_error)
 
-        editor_box = QGroupBox("Transcript Editor")
+        editor_box = QGroupBox(_("Transcript Editor"))
         editor_box.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         editor_layout = QVBoxLayout(editor_box)
         editor_layout.setContentsMargins(16, 20, 16, 14)
         editor_layout.setSpacing(8)
         editor_header = QHBoxLayout()
         editor_header.setContentsMargins(0, 0, 0, 0)
-        self.transcript_label = QLabel("No transcript loaded")
+        self.transcript_label = QLabel(_("No transcript loaded"))
         self.transcript_label.setObjectName("transcriptLabel")
         self.transcript_label.setWordWrap(True)
         editor_header.addWidget(self.transcript_label, stretch=1)
 
-        self.open_transcript_btn = QPushButton("Open transcript")
+        self.open_transcript_btn = QPushButton(_("Open transcript"))
         self.open_transcript_btn.setProperty("role", "secondary")
         self.open_transcript_btn.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_DialogOpenButton))
         self.open_transcript_btn.clicked.connect(self.open_transcript_file)
-        self.open_transcript_btn.setToolTip("Open an existing transcript file for quick corrections.")
+        self.open_transcript_btn.setToolTip(_("Open an existing transcript file for quick corrections."))
         editor_header.addWidget(self.open_transcript_btn)
 
-        self.save_transcript_btn = QPushButton("Save changes")
+        self.save_transcript_btn = QPushButton(_("Save changes"))
         self.save_transcript_btn.setProperty("role", "primary")
         self.save_transcript_btn.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_DialogSaveButton))
         self.save_transcript_btn.setEnabled(False)
         self.save_transcript_btn.clicked.connect(self.save_transcript)
-        self.save_transcript_btn.setToolTip("Save the corrected transcript back to the loaded file.")
+        self.save_transcript_btn.setToolTip(_("Save the corrected transcript back to the loaded file."))
         editor_header.addWidget(self.save_transcript_btn)
         editor_layout.addLayout(editor_header)
 
         self.transcript_editor = QPlainTextEdit()
         self.transcript_editor.setObjectName("transcriptEditor")
-        self.transcript_editor.setPlaceholderText("Completed transcripts open here for quick correction.")
+        self.transcript_editor.setPlaceholderText(_("Completed transcripts open here for quick correction."))
         self.transcript_editor.setEnabled(False)
         self.transcript_editor.setMinimumHeight(60)
         self.transcript_editor.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self.transcript_editor.setToolTip("Edit the generated txt, srt, or vtt transcript.")
+        self.transcript_editor.setToolTip(_("Edit the generated txt, srt, or vtt transcript."))
         editor_layout.addWidget(self.transcript_editor, stretch=1)
         review_splitter.addWidget(editor_box)
 
@@ -1213,13 +1283,13 @@ class MainWindow(QMainWindow):
         log_panel_layout.setSpacing(8)
         log_header = QHBoxLayout()
         log_header.setContentsMargins(0, 0, 0, 0)
-        log_title = QLabel("Log")
+        log_title = QLabel(_("Log"))
         log_title.setObjectName("sectionTitle")
         log_header.addWidget(log_title)
         log_header.addStretch()
-        self.log_auto_scroll_checkbox = XCheckBox("Auto-scroll")
+        self.log_auto_scroll_checkbox = XCheckBox(_("Auto-scroll"))
         self.log_auto_scroll_checkbox.setChecked(self.log_auto_scroll)
-        self.log_auto_scroll_checkbox.setToolTip("Keep the log pinned to the newest line.")
+        self.log_auto_scroll_checkbox.setToolTip(_("Keep the log pinned to the newest line."))
         self.log_auto_scroll_checkbox.toggled.connect(self.set_log_auto_scroll)
         log_header.addWidget(self.log_auto_scroll_checkbox)
         log_panel_layout.addLayout(log_header)
@@ -1228,7 +1298,7 @@ class MainWindow(QMainWindow):
         self.log.setReadOnly(True)
         self.log.setMinimumHeight(54)
         self.log.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self.log.setToolTip("Detailed log output from transcription and downloads.")
+        self.log.setToolTip(_("Detailed log output from transcription and downloads."))
         log_panel_layout.addWidget(self.log, stretch=1)
         review_splitter.addWidget(log_panel)
         review_splitter.setSizes([320, 230, 130])
@@ -1269,9 +1339,9 @@ class MainWindow(QMainWindow):
                 if str(item["path"]) == first_new:
                     self._select_queue_row(row)
                     break
-            self.append_log(f"Added {len(added)} file(s) to the queue.")
+            self.append_log(_("Added {count} file(s) to the queue.").format(count=len(added)))
         elif paths:
-            self.append_log("File(s) already in the queue.")
+            self.append_log(_("File(s) already in the queue."))
         return added
 
     def _select_queue_row(self, row: int) -> None:
@@ -1287,11 +1357,13 @@ class MainWindow(QMainWindow):
         self.sync_action_controls()
 
     def browse_file(self) -> None:
-        file_paths, _ = QFileDialog.getOpenFileNames(
+        file_paths, _selected_filter = QFileDialog.getOpenFileNames(
             self,
-            "Pick media files",
+            _("Pick media files"),
             str(Path.home()),
-            "Media files (*.mp4 *.mov *.mkv *.avi *.mp3 *.wav *.m4a *.aac *.flac);;All files (*.*)",
+            "{media} (*.mp4 *.mov *.mkv *.avi *.mp3 *.wav *.m4a *.aac *.flac);;{all} (*.*)".format(
+                media=_("Media files"), all=_("All files")
+            ),
         )
         if file_paths:
             self.enqueue_paths([Path(p) for p in file_paths])
@@ -1303,15 +1375,15 @@ class MainWindow(QMainWindow):
         self._select_queue_row(row)
         can_reorder = self.current_worker is None and len(self.batch_items) > 1
         menu = QMenu(self.batch_list)
-        move_up_action = menu.addAction("Sposta su")
+        move_up_action = menu.addAction(_("Move up"))
         move_up_action.setEnabled(can_reorder and row > 0)
-        move_down_action = menu.addAction("Sposta giù")
+        move_down_action = menu.addAction(_("Move down"))
         move_down_action.setEnabled(can_reorder and row < len(self.batch_items) - 1)
         menu.addSeparator()
-        rename_action = menu.addAction("Rinomina...")
-        info_action = menu.addAction("Informazioni file")
+        rename_action = menu.addAction(_("Rename..."))
+        info_action = menu.addAction(_("File info"))
         menu.addSeparator()
-        reset_queue_action = menu.addAction("Reset coda")
+        reset_queue_action = menu.addAction(_("Reset queue"))
         reset_queue_action.setEnabled(self.current_worker is None and bool(self.batch_items))
         chosen = menu.exec(self.batch_list.viewport().mapToGlobal(pos))
         if chosen is info_action:
@@ -1331,29 +1403,31 @@ class MainWindow(QMainWindow):
         item = self.batch_items[row]
         path = Path(item["path"])
         display_name = item.get("display_name") or path.name
-        status_label = QUEUE_STATUS_LABEL.get(str(item.get("status") or "queued"), "—")
-        lines = [f"Nome: {display_name}"]
+        status_label = _queue_status_label(str(item.get("status") or "queued"), "—")
+        lines = [_("Name: {name}").format(name=display_name)]
         if item.get("display_name"):
-            lines.append(f"Nome file originale: {path.name}")
-        lines.append(f"Percorso: {path}")
-        lines.append(f"Stato: {status_label}")
+            lines.append(_("Original file name: {name}").format(name=path.name))
+        lines.append(_("Path: {path}").format(path=path))
+        lines.append(_("Status: {status}").format(status=status_label))
         ts = self._queue_timestamp(item)
         if ts:
-            lines.append(f"Data: {datetime.fromtimestamp(ts).strftime('%Y-%m-%d %H:%M')}")
+            lines.append(_("Date: {date}").format(date=datetime.fromtimestamp(ts).strftime('%Y-%m-%d %H:%M')))
         duration = item.get("duration_s")
         if duration:
-            lines.append(f"Durata: {_format_milliseconds(int(duration * 1000))}")
+            lines.append(_("Duration: {duration}").format(duration=_format_milliseconds(int(duration * 1000))))
         try:
             size = path.stat().st_size
-            lines.append(f"Dimensione: {_format_bytes(size)}")
+            lines.append(_("Size: {size}").format(size=_format_bytes(size)))
         except OSError:
-            lines.append("Dimensione: file non trovato")
+            lines.append(_("Size: file not found"))
         if item.get("output"):
-            lines.append(f"Output: {Path(item['output']).name}")
+            lines.append(_("Output: {name}").format(name=Path(item['output']).name))
         if item.get("error"):
-            lines.append(f"Errore: {item['error']}")
+            lines.append(_("Error: {error}").format(error=item['error']))
         media_path = path if path.exists() else None
-        dialog = QueueItemPreviewDialog(self, f"Informazioni file — {display_name}", lines, media_path)
+        dialog = QueueItemPreviewDialog(
+            self, _("File info — {name}").format(name=display_name), lines, media_path
+        )
         dialog.exec()
 
     def rename_queue_item(self, row: int) -> None:
@@ -1363,14 +1437,16 @@ class MainWindow(QMainWindow):
         path = Path(item["path"])
         current_name = item.get("display_name") or path.name
         new_name, ok = QInputDialog.getText(
-            self, "Rinomina file", "Nome visualizzato nella coda:", text=current_name
+            self, _("Rename file"), _("Name shown in the queue:"), text=current_name
         )
         if not ok:
             return
         new_name = new_name.strip()
         item["display_name"] = new_name if new_name and new_name != path.name else None
         self.refresh_batch_list()
-        self.append_log(f"Renamed in queue: {path.name} → {item['display_name'] or path.name}")
+        self.append_log(
+            _("Renamed in queue: {old} → {new}").format(old=path.name, new=item['display_name'] or path.name)
+        )
 
     def move_queue_row(self, source: int, target: int) -> None:
         """Move a queue item from row `source` to insertion index `target`.
@@ -1395,7 +1471,9 @@ class MainWindow(QMainWindow):
         self.batch_list.horizontalHeader().setSortIndicatorShown(False)
         self.refresh_batch_list()
         self._select_queue_row(target)
-        self.append_log(f"Moved in queue: {Path(item['path']).name} → position {target + 1}")
+        self.append_log(
+            _("Moved in queue: {name} → position {position}").format(name=Path(item['path']).name, position=target + 1)
+        )
 
     def move_selected_queue_item(self, delta: int) -> None:
         row = self.batch_list.currentRow()
@@ -1414,34 +1492,34 @@ class MainWindow(QMainWindow):
             return
         removed = self.batch_items.pop(row)
         self.refresh_batch_list()
-        self.append_log(f"Removed from queue: {removed['path']}")
+        self.append_log(_("Removed from queue: {path}").format(path=removed['path']))
 
     def clear_done_items(self) -> None:
         before = len(self.batch_items)
         self.batch_items = [item for item in self.batch_items if item.get("status") != "done"]
         removed = before - len(self.batch_items)
         self.refresh_batch_list()
-        self.append_log(f"Cleared {removed} completed item(s) from the queue.")
+        self.append_log(_("Cleared {count} completed item(s) from the queue.").format(count=removed))
 
     def clear_batch_queue(self) -> None:
         if self.current_worker is not None or not self.batch_items:
             return
         if not self._confirm_reset_queue():
-            self.append_log("Queue reset cancelled.")
+            self.append_log(_("Queue reset cancelled."))
             return
         self.batch_items.clear()
         self.queue_sort = None
         self.batch_list.horizontalHeader().setSortIndicatorShown(False)
         self.refresh_batch_list()
-        self.append_log("Queue reset.")
+        self.append_log(_("Queue reset."))
 
     def _confirm_reset_queue(self) -> bool:
         confirm = QMessageBox(self)
         confirm.setIcon(QMessageBox.Icon.Question)
-        confirm.setWindowTitle("Reset queue?")
-        confirm.setText("Remove every file from the transcription queue.")
-        confirm.setInformativeText("Output files already saved on disk are not affected.\n\nContinue?")
-        reset_button = confirm.addButton("Reset queue", QMessageBox.ButtonRole.AcceptRole)
+        confirm.setWindowTitle(_("Reset queue?"))
+        confirm.setText(_("Remove every file from the transcription queue."))
+        confirm.setInformativeText(_("Output files already saved on disk are not affected.\n\nContinue?"))
+        reset_button = confirm.addButton(_("Reset queue"), QMessageBox.ButtonRole.AcceptRole)
         confirm.addButton(QMessageBox.StandardButton.Cancel)
         confirm.setDefaultButton(QMessageBox.StandardButton.Cancel)
         _fit_message_box_buttons(confirm)
@@ -1458,7 +1536,7 @@ class MainWindow(QMainWindow):
             or bool(self.transcript_editor.toPlainText())
         )
         if has_content and not self._confirm_reset():
-            self.append_log("Workspace reset cancelled.")
+            self.append_log(_("Workspace reset cancelled."))
             return
 
         self.media_player.stop()
@@ -1468,7 +1546,7 @@ class MainWindow(QMainWindow):
         self.media_slider.setValue(0)
         self.position_label.setText("00:00")
         self.duration_label.setText("00:00")
-        self.play_pause_btn.setText("Play")
+        self.play_pause_btn.setText(_("Play"))
         self.play_pause_btn.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaPlay))
 
         self.batch_items.clear()
@@ -1483,22 +1561,22 @@ class MainWindow(QMainWindow):
         self.current_transcript_path = None
         self.transcript_editor.clear()
         self.transcript_editor.setEnabled(False)
-        self.transcript_label.setText("No transcript loaded")
+        self.transcript_label.setText(_("No transcript loaded"))
 
         self.progress.setRange(0, 1)
         self.progress.setValue(0)
         self.progress.setFormat("%p%")
-        self.progress_label.setText("Ready")
+        self.progress_label.setText(_("Ready"))
         self.refresh_batch_list()
-        self.append_log("Workspace reset for a new session.")
+        self.append_log(_("Workspace reset for a new session."))
 
     def _confirm_reset(self) -> bool:
         confirm = QMessageBox(self)
         confirm.setIcon(QMessageBox.Icon.Question)
-        confirm.setWindowTitle("Reset workspace?")
-        confirm.setText("Reset clears the queue, the media preview and the transcript editor.")
-        confirm.setInformativeText("Output files already saved on disk are not affected.\n\nContinue?")
-        reset_button = confirm.addButton("Reset", QMessageBox.ButtonRole.AcceptRole)
+        confirm.setWindowTitle(_("Reset workspace?"))
+        confirm.setText(_("Reset clears the queue, the media preview and the transcript editor."))
+        confirm.setInformativeText(_("Output files already saved on disk are not affected.\n\nContinue?"))
+        reset_button = confirm.addButton(_("Reset"), QMessageBox.ButtonRole.AcceptRole)
         confirm.addButton(QMessageBox.StandardButton.Cancel)
         confirm.setDefaultButton(QMessageBox.StandardButton.Cancel)
         _fit_message_box_buttons(confirm)
@@ -1519,7 +1597,7 @@ class MainWindow(QMainWindow):
             row_color = QColor(colors.get(color_key, colors["list_text"]))
             output = item.get("output")
             suffix = f"  →  {Path(output).name}" if output else ""
-            status_label = QUEUE_STATUS_LABEL.get(status, status)
+            status_label = _queue_status_label(status)
             tooltip = f"{status_label} — {path}"
             if item.get("error"):
                 tooltip += f"\n{item['error']}"
@@ -1655,11 +1733,11 @@ class MainWindow(QMainWindow):
         )
 
         self.browse_btn.setEnabled(not is_busy)
-        self.transcribe_btn.setText("Transcribe selected" if has_selection else "Transcribe")
+        self.transcribe_btn.setText(_("Transcribe selected") if has_selection else _("Transcribe"))
         self.transcribe_btn.setToolTip(
-            "Transcribe only the file selected in the queue."
+            _("Transcribe only the file selected in the queue.")
             if has_selection
-            else "Start the transcription process for the selected file."
+            else _("Start the transcription process for the selected file.")
         )
         self.transcribe_btn.setEnabled(has_file and has_model and not is_busy)
         self.stop_btn.setEnabled(is_transcribing)
@@ -1696,9 +1774,9 @@ class MainWindow(QMainWindow):
         ]
         if not pending:
             if self.batch_items:
-                QMessageBox.information(self, "Nothing to do", "Every file in the queue is already transcribed.")
+                QMessageBox.information(self, _("Nothing to do"), _("Every file in the queue is already transcribed."))
             else:
-                QMessageBox.warning(self, "Missing files", "Add or drop files into the queue first.")
+                QMessageBox.warning(self, _("Missing files"), _("Add or drop files into the queue first."))
             return
 
         model_key = self.current_model_key()
@@ -1709,10 +1787,10 @@ class MainWindow(QMainWindow):
         try:
             model_file = self.model_manager.resolve_model_path(model_key)
         except Exception as exc:
-            QMessageBox.critical(self, "Model error", str(exc))
+            QMessageBox.critical(self, _("Model error"), str(exc))
             return
 
-        output_dir = self._choose_output_dir("Select batch output folder")
+        output_dir = self._choose_output_dir(_("Select batch output folder"))
         if not output_dir:
             return
         self.last_batch_output_dir = Path(output_dir)
@@ -1746,8 +1824,10 @@ class MainWindow(QMainWindow):
         self.progress.setRange(0, self.batch_total)
         self.progress.setValue(0)
         self.progress.setFormat("%v / %m")
-        self.progress_label.setText(f"Transcribing queue: 0/{self.batch_total} done")
-        self.append_log(f"Starting queue transcription: {self.batch_total} file(s)")
+        self.progress_label.setText(
+            _("Transcribing queue: {done}/{total} done").format(done=0, total=self.batch_total)
+        )
+        self.append_log(_("Starting queue transcription: {count} file(s)").format(count=self.batch_total))
 
         worker = BatchTranscribeWorker(options_list)
         worker.signals.log.connect(self.append_log)
@@ -1773,7 +1853,9 @@ class MainWindow(QMainWindow):
         self.refresh_batch_list()
         self._select_queue_row(actual)
         self.progress_label.setText(
-            f"Transcribing {self.batch_completed + 1}/{self.batch_total}: {Path(input_path).name}"
+            _("Transcribing {current}/{total}: {name}").format(
+                current=self.batch_completed + 1, total=self.batch_total, name=Path(input_path).name
+            )
         )
 
     def on_batch_item_finished(self, index: int, result) -> None:
@@ -1793,7 +1875,9 @@ class MainWindow(QMainWindow):
         self.batch_completed += 1
         self.progress.setValue(self.batch_completed)
         self.refresh_batch_list()
-        self.progress_label.setText(f"Transcribing queue: {self.batch_completed}/{self.batch_total} done")
+        self.progress_label.setText(
+            _("Transcribing queue: {done}/{total} done").format(done=self.batch_completed, total=self.batch_total)
+        )
 
     def on_batch_item_failed(self, index: int, message: str) -> None:
         actual = self._batch_item_index(index)
@@ -1803,7 +1887,9 @@ class MainWindow(QMainWindow):
         self.progress.setValue(self.batch_completed)
         self.refresh_batch_list()
         self._select_queue_row(actual)
-        self.append_log(f"Queue item failed: {self.batch_items[actual]['path']} :: {message}")
+        self.append_log(
+            _("Queue item failed: {path} :: {error}").format(path=self.batch_items[actual]['path'], error=message)
+        )
 
     def on_batch_finished(self, results) -> None:
         completed = sum(1 for item in self.batch_items if item.get("status") == "done")
@@ -1811,20 +1897,26 @@ class MainWindow(QMainWindow):
         flagged = [item for item in self.batch_items if item.get("status") == "done" and item.get("loop_warnings")]
         self.progress.setRange(0, 1)
         self.progress.setValue(1)
-        self.progress.setFormat("Done")
-        self.progress_label.setText(f"Queue complete: {completed} done, {failed} failed")
-        self.append_log(f"Queue complete: {completed} done, {failed} failed")
-        informative = f"Completed: {completed}\nFailed: {failed}"
+        self.progress.setFormat(_("Done"))
+        summary = _("Queue complete: {done} done, {failed} failed").format(done=completed, failed=failed)
+        self.progress_label.setText(summary)
+        self.append_log(summary)
+        informative = _("Completed: {done}\nFailed: {failed}").format(done=completed, failed=failed)
         if self.save_timestamps_checkbox.isChecked() and completed:
-            informative += "\n\nTimestamped output was on: each completed file also has a .csv sidecar next to it."
+            informative += "\n\n" + _(
+                "Timestamped output was on: each completed file also has a .csv sidecar next to it."
+            )
         if flagged:
             names = ", ".join(Path(item["path"]).name for item in flagged[:5])
             if len(flagged) > 5:
-                names += f", +{len(flagged) - 5} more"
-            informative += f"\n\n{self._loop_warning_suggestion_text(len(flagged))} Affected: {names}."
+                names += ", " + _("+{count} more").format(count=len(flagged) - 5)
+            informative += "\n\n{suggestion} {affected}".format(
+                suggestion=self._loop_warning_suggestion_text(len(flagged)),
+                affected=_("Affected: {names}.").format(names=names),
+            )
         self._show_completion_dialog(
-            "Queue completed",
-            "Queue transcription complete.",
+            _("Queue completed"),
+            _("Queue transcription complete."),
             informative,
             self.last_batch_output_dir,
             has_loop_warning=bool(flagged),
@@ -1834,14 +1926,14 @@ class MainWindow(QMainWindow):
         self.sync_action_controls()
 
     def on_batch_cancelled(self) -> None:
-        self.append_log("Batch transcription cancelled.")
+        self.append_log(_("Batch transcription cancelled."))
         for item in self.batch_items:
             if item.get("status") == "running":
                 item["status"] = "cancelled"
         self.refresh_batch_list()
         self.progress.setRange(0, 1)
         self.progress.setValue(0)
-        self.progress_label.setText("Batch cancelled")
+        self.progress_label.setText(_("Batch cancelled"))
         self.current_worker = None
         self.current_mode = None
         self.sync_action_controls()
@@ -1853,16 +1945,18 @@ class MainWindow(QMainWindow):
         item = self.batch_items[row]
         output = item.get("output")
         if not output:
-            QMessageBox.information(self, "No output", "The selected batch item has no completed output yet.")
+            QMessageBox.information(self, _("No output"), _("The selected batch item has no completed output yet."))
             return
         output_path = Path(output)
         if not output_path.exists():
-            QMessageBox.warning(self, "Missing output", f"Output file not found:\n{output_path}")
+            QMessageBox.warning(
+                self, _("Missing output"), _("Output file not found:\n{path}").format(path=output_path)
+            )
             return
         self.selected_file = Path(item["path"])
         self.load_media(Path(item["path"]))
         self.load_transcript(output_path)
-        self.append_log(f"Retrieved batch output: {output_path}")
+        self.append_log(_("Retrieved batch output: {path}").format(path=output_path))
 
     def refresh_models(self) -> None:
         self.model_combo.clear()
@@ -1870,7 +1964,7 @@ class MainWindow(QMainWindow):
         medium_index = -1
         for idx, (key, path, source) in enumerate(items):
             display = MODEL_DEFS.get(key).label if key in MODEL_DEFS else key
-            self.model_combo.addItem(f"{display} ({source})", userData=key)
+            self.model_combo.addItem(f"{display} ({_model_source_label(source)})", userData=key)
             if key == "medium":
                 medium_index = idx
 
@@ -1878,7 +1972,7 @@ class MainWindow(QMainWindow):
             self.model_combo.setCurrentIndex(medium_index)
 
         if not items:
-            self.model_combo.addItem("click here to download a model", userData=None)
+            self.model_combo.addItem(_("click here to download a model"), userData=None)
             self.model_combo.setCurrentIndex(0)
 
         self.refresh_model_settings_list()
@@ -1918,7 +2012,7 @@ class MainWindow(QMainWindow):
             return self.advanced_settings_dialog
 
         dialog = QDialog(self)
-        dialog.setWindowTitle("Advanced transcription settings")
+        dialog.setWindowTitle(_("Advanced transcription settings"))
         dialog.setMinimumWidth(440)
         dialog.setObjectName("advancedSettingsDialog")
 
@@ -1927,15 +2021,17 @@ class MainWindow(QMainWindow):
         layout.setSpacing(14)
 
         intro = QLabel(
-            "These control how the Whisper decoder falls back on difficult audio "
-            "(noise, silence, overlapping speech). Hover a \"?\" for details. The "
-            "defaults are safe to leave alone."
+            _(
+                "These control how the Whisper decoder falls back on difficult audio "
+                "(noise, silence, overlapping speech). Hover a \"?\" for details. The "
+                "defaults are safe to leave alone."
+            )
         )
         intro.setWordWrap(True)
         layout.addWidget(intro)
 
-        self.disable_context_checkbox = XCheckBox("Don't carry text between segments (recommended)")
-        context_tooltip = (
+        self.disable_context_checkbox = XCheckBox(_("Don't carry text between segments (recommended)"))
+        context_tooltip = _(
             "When on, each segment is decoded without using the previous segment's "
             "transcribed text as context. This is what stops a single bad guess "
             "(from noise, silence, or overlapping speech) from being fed back in "
@@ -1964,14 +2060,16 @@ class MainWindow(QMainWindow):
             lambda value: self.settings.setValue("advanced/entropy_threshold", value)
         )
         form.addRow(
-            "Entropy threshold",
+            _("Entropy threshold"),
             self._help_wrapped(
                 self.entropy_spin,
-                f"whisper-cli -et, default {DEFAULT_ENTROPY_THRESHOLD:.2f}. If the decoder's output for a "
-                "segment is this uncertain (high entropy) or worse, it retries that "
-                "segment at a higher temperature instead of keeping a low-confidence "
-                "guess. Lower = stricter (retries more often, slower); higher = more "
-                "lenient (keeps more low-confidence guesses).",
+                _(
+                    "whisper-cli -et, default {default}. If the decoder's output for a "
+                    "segment is this uncertain (high entropy) or worse, it retries that "
+                    "segment at a higher temperature instead of keeping a low-confidence "
+                    "guess. Lower = stricter (retries more often, slower); higher = more "
+                    "lenient (keeps more low-confidence guesses)."
+                ).format(default=f"{DEFAULT_ENTROPY_THRESHOLD:.2f}"),
             ),
         )
 
@@ -1984,13 +2082,15 @@ class MainWindow(QMainWindow):
             lambda value: self.settings.setValue("advanced/logprob_threshold", value)
         )
         form.addRow(
-            "Log-probability threshold",
+            _("Log-probability threshold"),
             self._help_wrapped(
                 self.logprob_spin,
-                f"whisper-cli -lpt, default {DEFAULT_LOGPROB_THRESHOLD:.2f}. Segments the decoder is this "
-                "unconfident about (or worse) trigger the same higher-temperature "
-                "retry as the entropy threshold above. Closer to 0 = stricter, more "
-                "negative = more lenient.",
+                _(
+                    "whisper-cli -lpt, default {default}. Segments the decoder is this "
+                    "unconfident about (or worse) trigger the same higher-temperature "
+                    "retry as the entropy threshold above. Closer to 0 = stricter, more "
+                    "negative = more lenient."
+                ).format(default=f"{DEFAULT_LOGPROB_THRESHOLD:.2f}"),
             ),
         )
 
@@ -2003,26 +2103,28 @@ class MainWindow(QMainWindow):
             lambda value: self.settings.setValue("advanced/no_speech_threshold", value)
         )
         form.addRow(
-            "No-speech threshold",
+            _("No-speech threshold"),
             self._help_wrapped(
                 self.no_speech_spin,
-                f"whisper-cli -nth, default {DEFAULT_NO_SPEECH_THRESHOLD:.2f}. How confident the decoder must "
-                "be that a stretch is silence/non-speech before it skips "
-                "transcribing it. Lower = skips more aggressively (risk of dropping "
-                "quiet speech); higher = transcribes more borderline audio (risk of "
-                "hallucinated text on real silence).",
+                _(
+                    "whisper-cli -nth, default {default}. How confident the decoder must "
+                    "be that a stretch is silence/non-speech before it skips "
+                    "transcribing it. Lower = skips more aggressively (risk of dropping "
+                    "quiet speech); higher = transcribes more borderline audio (risk of "
+                    "hallucinated text on real silence)."
+                ).format(default=f"{DEFAULT_NO_SPEECH_THRESHOLD:.2f}"),
             ),
         )
 
         layout.addLayout(form)
 
         button_row = QHBoxLayout()
-        reset_btn = QPushButton("Reset to defaults")
+        reset_btn = QPushButton(_("Reset to defaults"))
         reset_btn.setProperty("role", "secondary")
         reset_btn.clicked.connect(self._reset_advanced_settings)
         button_row.addWidget(reset_btn)
         button_row.addStretch(1)
-        close_btn = QPushButton("Close")
+        close_btn = QPushButton(_("Close"))
         close_btn.setProperty("role", "primary")
         close_btn.clicked.connect(dialog.accept)
         button_row.addWidget(close_btn)
@@ -2060,7 +2162,7 @@ class MainWindow(QMainWindow):
             return self.model_settings_dialog
 
         dialog = QDialog(self)
-        dialog.setWindowTitle("Settings")
+        dialog.setWindowTitle(_("Settings"))
         dialog.setMinimumWidth(420)
         dialog.setObjectName("settingsDialog")
 
@@ -2068,7 +2170,7 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(18, 18, 18, 18)
         layout.setSpacing(12)
 
-        model_box = QGroupBox("Model downloads")
+        model_box = QGroupBox(_("Model downloads"))
         model_layout = QVBoxLayout(model_box)
         model_layout.setContentsMargins(16, 20, 16, 14)
         model_layout.setSpacing(10)
@@ -2080,7 +2182,7 @@ class MainWindow(QMainWindow):
         self.model_settings_list.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.model_settings_list.setTextElideMode(Qt.TextElideMode.ElideRight)
         self.model_settings_list.setWordWrap(False)
-        self.model_settings_list.setToolTip("Installed and bundled models available for transcription.")
+        self.model_settings_list.setToolTip(_("Installed and bundled models available for transcription."))
         model_layout.addWidget(self.model_settings_list)
 
         downloads_widget = QWidget()
@@ -2092,25 +2194,25 @@ class MainWindow(QMainWindow):
         self.download_base_btn = QPushButton("Base")
         self.download_base_btn.setProperty("role", "secondary")
         self.download_base_btn.clicked.connect(lambda: self.download_model("base"))
-        self.download_base_btn.setToolTip("Download the small base model for faster transcription.")
+        self.download_base_btn.setToolTip(_("Download the small base model for faster transcription."))
         dl_grid.addWidget(self.download_base_btn, 0, 0)
 
         self.download_small_btn = QPushButton("Small")
         self.download_small_btn.setProperty("role", "secondary")
         self.download_small_btn.clicked.connect(lambda: self.download_model("small"))
-        self.download_small_btn.setToolTip("Download the small multilingual model.")
+        self.download_small_btn.setToolTip(_("Download the small multilingual model."))
         dl_grid.addWidget(self.download_small_btn, 0, 1)
 
         self.download_medium_btn = QPushButton("Medium")
         self.download_medium_btn.setProperty("role", "secondary")
         self.download_medium_btn.clicked.connect(lambda: self.download_model("medium"))
-        self.download_medium_btn.setToolTip("Download the medium multilingual model.")
+        self.download_medium_btn.setToolTip(_("Download the medium multilingual model."))
         dl_grid.addWidget(self.download_medium_btn, 1, 0)
 
         self.download_large_btn = QPushButton("Turbo")
         self.download_large_btn.setProperty("role", "secondary")
         self.download_large_btn.clicked.connect(lambda: self.download_model("large-v3-turbo-q5_0"))
-        self.download_large_btn.setToolTip("Download the large turbo quantized model.")
+        self.download_large_btn.setToolTip(_("Download the large turbo quantized model."))
         dl_grid.addWidget(self.download_large_btn, 1, 1)
 
         self.download_buttons = [
@@ -2131,18 +2233,18 @@ class MainWindow(QMainWindow):
         self.model_download_progress.setValue(0)
         self.model_download_progress.setFormat("")
         self.model_download_progress.setTextVisible(True)
-        self.model_download_progress.setToolTip("Shows the current model download progress.")
+        self.model_download_progress.setToolTip(_("Shows the current model download progress."))
         model_layout.addWidget(self.model_download_progress)
 
-        self.model_download_status_label = QLabel("Ready")
+        self.model_download_status_label = QLabel(_("Ready"))
         self.model_download_status_label.setObjectName("modelDownloadStatus")
         self.model_download_status_label.setWordWrap(True)
-        self.model_download_status_label.setToolTip("Current model download status.")
+        self.model_download_status_label.setToolTip(_("Current model download status."))
         model_layout.addWidget(self.model_download_status_label)
 
         layout.addWidget(model_box)
 
-        close_btn = QPushButton("Close")
+        close_btn = QPushButton(_("Close"))
         close_btn.setProperty("role", "secondary")
         close_btn.clicked.connect(dialog.close)
         layout.addWidget(close_btn, alignment=Qt.AlignmentFlag.AlignRight)
@@ -2158,14 +2260,14 @@ class MainWindow(QMainWindow):
         self.model_settings_list.clear()
         items = self.model_manager.available_models()
         if not items:
-            item = QListWidgetItem("No model installed")
-            item.setToolTip("No model installed")
+            item = QListWidgetItem(_("No model installed"))
+            item.setToolTip(_("No model installed"))
             self.model_settings_list.addItem(item)
             return
 
         for key, path, source in items:
             display = MODEL_DEFS.get(key).label if key in MODEL_DEFS else key
-            text = f"{display} - {source} - {path.name}"
+            text = f"{display} - {_model_source_label(source)} - {path.name}"
             item = QListWidgetItem(text)
             item.setToolTip(text)
             self.model_settings_list.addItem(item)
@@ -2185,7 +2287,7 @@ class MainWindow(QMainWindow):
         value = max(0, min(100, percent))
         self.model_download_progress.setRange(0, 100)
         self.model_download_progress.setValue(value)
-        self.model_download_progress.setFormat("Done" if value == 100 else f"{value}%")
+        self.model_download_progress.setFormat(_("Done") if value == 100 else f"{value}%")
 
     def ensure_default_model_available(self, force: bool = False) -> None:
         if self.current_model_key() is not None or self.current_worker is not None:
@@ -2194,7 +2296,7 @@ class MainWindow(QMainWindow):
             return
 
         self.auto_model_prompted = True
-        self.progress_label.setText("Download a model from Settings before transcribing.")
+        self.progress_label.setText(_("Download a model from Settings before transcribing."))
         action = self._prompt_model_download()
         if action == "download":
             self.show_model_settings()
@@ -2207,18 +2309,19 @@ class MainWindow(QMainWindow):
         model = self.model_manager.default_download_model()
         prompt = QMessageBox(self)
         prompt.setIcon(QMessageBox.Icon.Question)
-        prompt.setWindowTitle("Model required")
-        prompt.setText("No transcription model is installed.")
+        prompt.setWindowTitle(_("Model required"))
+        prompt.setText(_("No transcription model is installed."))
         prompt.setInformativeText(
-            f"Download {model.label} ({model.size_label}) now, "
-            "or choose a different model in Settings."
+            _("Download {model} ({size}) now, or choose a different model in Settings.").format(
+                model=model.label, size=model.size_label
+            )
         )
         download_button = prompt.addButton(
-            f"Download {model.label}",
+            _("Download {model}").format(model=model.label),
             QMessageBox.ButtonRole.AcceptRole,
         )
         settings_button = prompt.addButton(
-            "Choose model...",
+            _("Choose model..."),
             QMessageBox.ButtonRole.ActionRole,
         )
         prompt.addButton(QMessageBox.StandardButton.Cancel)
@@ -2251,7 +2354,7 @@ class MainWindow(QMainWindow):
 
     def start_transcription(self) -> None:
         if not self.selected_file:
-            QMessageBox.warning(self, "Missing file", "Pick a file first.")
+            QMessageBox.warning(self, _("Missing file"), _("Pick a file first."))
             return
 
         model_key = self.current_model_key()
@@ -2262,14 +2365,14 @@ class MainWindow(QMainWindow):
         try:
             model_file = self.model_manager.resolve_model_path(model_key)
         except Exception as exc:
-            QMessageBox.critical(self, "Model error", str(exc))
+            QMessageBox.critical(self, _("Model error"), str(exc))
             return
 
-        output_dir = self._choose_output_dir("Select output folder")
+        output_dir = self._choose_output_dir(_("Select output folder"))
         if not output_dir:
             return
 
-        self.progress_label.setText("Preparing transcription...")
+        self.progress_label.setText(_("Preparing transcription..."))
 
         # Make sure the file is represented in the queue and mark it running, so it
         # stays visible and gets a ✓ when finished instead of disappearing.
@@ -2292,7 +2395,7 @@ class MainWindow(QMainWindow):
         )
         self.progress.setRange(0, 0)
         self.progress.setFormat("")
-        self.append_log("Starting transcription...")
+        self.append_log(_("Starting transcription..."))
         worker = TranscribeWorker(opts)
         worker.signals.log.connect(self.append_log)
         worker.signals.error.connect(self.on_worker_error)
@@ -2326,13 +2429,13 @@ class MainWindow(QMainWindow):
         self.current_single_index = None
         self.progress.setRange(0, 1)
         self.progress.setValue(1)
-        self.progress.setFormat("Done")
-        self.progress_label.setText("Transcription complete")
-        self.append_log(f"Done: {output_path}")
+        self.progress.setFormat(_("Done"))
+        self.progress_label.setText(_("Transcription complete"))
+        self.append_log(_("Done: {path}").format(path=output_path))
         self.load_transcript(output_path)
         self._show_completion_dialog(
-            "Completed",
-            "Transcription complete.",
+            _("Completed"),
+            _("Transcription complete."),
             self._output_summary_text(output_path, loop_warnings),
             output_path.parent,
             has_loop_warning=bool(loop_warnings),
@@ -2351,9 +2454,9 @@ class MainWindow(QMainWindow):
         self.progress.setRange(0, 1)
         self.progress.setValue(0)
         self.progress.setFormat("%p%")
-        self.progress_label.setText("Stopped")
-        self.append_log(f"ERROR: {message}")
-        QMessageBox.critical(self, "Error", message)
+        self.progress_label.setText(_("Stopped"))
+        self.append_log(_("ERROR: {message}").format(message=message))
+        QMessageBox.critical(self, _("Error"), message)
         self.current_worker = None
         self.current_mode = None
         self.sync_action_controls()
@@ -2392,22 +2495,25 @@ class MainWindow(QMainWindow):
         # Timestamped output also writes a same-named .csv sidecar (see the
         # "Timestamped output" tooltip) — surface it here, not just in the log
         # panel, so a second file in the output folder isn't a mystery.
-        lines = [f"Output saved to:\n{output_path}"]
+        lines = [_("Output saved to:\n{path}").format(path=output_path)]
         sidecar = output_path.with_suffix(".csv")
         if sidecar.exists():
-            lines.append(f"Timestamp sidecar (CSV) also saved:\n{sidecar}")
+            lines.append(_("Timestamp sidecar (CSV) also saved:\n{path}").format(path=sidecar))
         if loop_warnings:
             detail = "\n".join(f"  - {w}" for w in loop_warnings[:5])
             if len(loop_warnings) > 5:
-                detail += f"\n  - +{len(loop_warnings) - 5} more"
+                detail += "\n  - " + _("+{count} more").format(count=len(loop_warnings) - 5)
             lines.append(f"{self._loop_warning_suggestion_text(len(loop_warnings))}\n{detail}")
         return "\n\n".join(lines)
 
     @staticmethod
     def _loop_warning_suggestion_text(count: int) -> str:
-        plural = "s" if count != 1 else ""
-        return (
-            f"⚠ Possible transcription loop{plural} detected in {count} spot{plural} — the decoder may have "
+        if count == 1:
+            headline = _("⚠ Possible transcription loop detected in {count} spot")
+        else:
+            headline = _("⚠ Possible transcription loops detected in {count} spots")
+        return headline.format(count=count) + " — " + _(
+            "the decoder may have "
             "repeated itself instead of transcribing real speech there. Double-check those ranges against "
             "the source audio. If this keeps happening on this kind of recording, try Settings → Advanced "
             "transcription settings: lower the entropy/log-probability thresholds for a stricter retry, and "
@@ -2432,10 +2538,10 @@ class MainWindow(QMainWindow):
             box.setInformativeText(informative)
         open_btn = None
         if folder is not None:
-            open_btn = box.addButton("Open output folder", QMessageBox.ButtonRole.ActionRole)
+            open_btn = box.addButton(_("Open output folder"), QMessageBox.ButtonRole.ActionRole)
         advanced_btn = None
         if has_loop_warning:
-            advanced_btn = box.addButton("Advanced settings...", QMessageBox.ButtonRole.ActionRole)
+            advanced_btn = box.addButton(_("Advanced settings..."), QMessageBox.ButtonRole.ActionRole)
         box.addButton(QMessageBox.StandardButton.Ok)
         box.setDefaultButton(QMessageBox.StandardButton.Ok)
         _fit_message_box_buttons(box)
@@ -2451,7 +2557,7 @@ class MainWindow(QMainWindow):
         self.media_player.setSource(QUrl.fromLocalFile(str(path)))
         self.media_slider.setValue(0)
         self.media_loaded = True
-        self.play_pause_btn.setText("Play")
+        self.play_pause_btn.setText(_("Play"))
         self.play_pause_btn.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaPlay))
         self.position_label.setText("00:00")
         self.duration_label.setText("00:00")
@@ -2481,7 +2587,7 @@ class MainWindow(QMainWindow):
 
     def on_playback_state_changed(self, state) -> None:
         is_playing = state == QMediaPlayer.PlaybackState.PlayingState
-        self.play_pause_btn.setText("Pause" if is_playing else "Play")
+        self.play_pause_btn.setText(_("Pause") if is_playing else _("Play"))
         icon = QStyle.StandardPixmap.SP_MediaPause if is_playing else QStyle.StandardPixmap.SP_MediaPlay
         self.play_pause_btn.setIcon(self.style().standardIcon(icon))
         self.sync_action_controls()
@@ -2489,14 +2595,16 @@ class MainWindow(QMainWindow):
     def on_media_error(self, error, message: str) -> None:
         if error == QMediaPlayer.Error.NoError:
             return
-        self.append_log(f"MEDIA ERROR: {message or error}")
+        self.append_log(_("MEDIA ERROR: {message}").format(message=message or error))
 
     def open_transcript_file(self) -> None:
-        file_path, _ = QFileDialog.getOpenFileName(
+        file_path, _selected_filter = QFileDialog.getOpenFileName(
             self,
-            "Open transcript",
+            _("Open transcript"),
             str(outputs_dir()),
-            "Transcript files (*.txt *.srt *.vtt);;All files (*.*)",
+            "{transcripts} (*.txt *.srt *.vtt);;{all} (*.*)".format(
+                transcripts=_("Transcript files"), all=_("All files")
+            ),
         )
         if file_path:
             self.load_transcript(Path(file_path))
@@ -2507,30 +2615,32 @@ class MainWindow(QMainWindow):
         except UnicodeDecodeError:
             text = path.read_text()
         except Exception as exc:
-            QMessageBox.critical(self, "Transcript error", f"Could not open transcript:\n{exc}")
+            QMessageBox.critical(
+                self, _("Transcript error"), _("Could not open transcript:\n{error}").format(error=exc)
+            )
             return
 
         self.current_transcript_path = path
         self.transcript_editor.setPlainText(text)
         self.transcript_editor.setEnabled(True)
         self.transcript_label.setText(str(path))
-        self.append_log(f"Transcript loaded: {path}")
+        self.append_log(_("Transcript loaded: {path}").format(path=path))
         self.sync_action_controls()
 
     def save_transcript(self) -> None:
         if not self.current_transcript_path:
-            QMessageBox.warning(self, "Missing transcript", "Open a transcript before saving.")
+            QMessageBox.warning(self, _("Missing transcript"), _("Open a transcript before saving."))
             return
 
         confirmation = QMessageBox(self)
         confirmation.setIcon(QMessageBox.Icon.Warning)
-        confirmation.setWindowTitle("Overwrite transcript?")
-        confirmation.setText("Save changes will overwrite the existing transcript file.")
+        confirmation.setWindowTitle(_("Overwrite transcript?"))
+        confirmation.setText(_("Save changes will overwrite the existing transcript file."))
         confirmation.setInformativeText(
-            f"{self.current_transcript_path}\n\nDo you want to continue?"
+            f"{self.current_transcript_path}\n\n" + _("Do you want to continue?")
         )
         overwrite_button = confirmation.addButton(
-            "Overwrite",
+            _("Overwrite"),
             QMessageBox.ButtonRole.AcceptRole,
         )
         confirmation.addButton(QMessageBox.StandardButton.Cancel)
@@ -2539,22 +2649,24 @@ class MainWindow(QMainWindow):
         confirmation.exec()
 
         if confirmation.clickedButton() != overwrite_button:
-            self.append_log("Transcript save cancelled.")
+            self.append_log(_("Transcript save cancelled."))
             return
 
         try:
             self.current_transcript_path.write_text(self.transcript_editor.toPlainText(), encoding="utf-8")
         except Exception as exc:
-            QMessageBox.critical(self, "Save error", f"Could not save transcript:\n{exc}")
+            QMessageBox.critical(self, _("Save error"), _("Could not save transcript:\n{error}").format(error=exc))
             return
 
-        self.append_log(f"Transcript saved: {self.current_transcript_path}")
-        self.progress_label.setText(f"Saved transcript: {self.current_transcript_path.name}")
+        self.append_log(_("Transcript saved: {path}").format(path=self.current_transcript_path))
+        self.progress_label.setText(
+            _("Saved transcript: {name}").format(name=self.current_transcript_path.name)
+        )
 
     def download_model(self, model_key: str) -> None:
         model = MODEL_DEFS.get(model_key)
         label = model.label if model else model_key
-        self.set_model_download_status(f"Preparing download: {label}", 0)
+        self.set_model_download_status(_("Preparing download: {model}").format(model=label), 0)
         self.download_started_at = time.monotonic()
         self.active_download_model_key = model_key
         worker = DownloadModelWorker(model_key, self.model_manager)
@@ -2567,27 +2679,30 @@ class MainWindow(QMainWindow):
         self.thread_pool.start(worker)
 
     def on_download_progress(self, done: int, total: int) -> None:
-        label = self.active_download_model_key or "model"
-        if label in MODEL_DEFS:
-            label = MODEL_DEFS[label].label
+        key = self.active_download_model_key
+        label = MODEL_DEFS[key].label if key in MODEL_DEFS else (key or _("model"))
         elapsed = max(time.monotonic() - self.download_started_at, 0.001)
         speed = done / elapsed
 
         if total <= 0:
             self.set_model_download_status(
-                f"Downloading {label}: {_format_bytes(done)} downloaded at {_format_bytes(speed)}/s",
+                _("Downloading {model}: {done} downloaded at {speed}/s").format(
+                    model=label, done=_format_bytes(done), speed=_format_bytes(speed)
+                ),
                 None,
             )
             return
 
         percent = max(0, min(100, int(done * 100 / total)))
         self.set_model_download_status(
-            f"Downloading {label}: {_format_bytes(done)} / {_format_bytes(total)} at {_format_bytes(speed)}/s",
+            _("Downloading {model}: {done} / {total} at {speed}/s").format(
+                model=label, done=_format_bytes(done), total=_format_bytes(total), speed=_format_bytes(speed)
+            ),
             percent,
         )
 
     def on_download_finished(self, path) -> None:
-        self.set_model_download_status(f"Download complete: {Path(path).name}", 100)
+        self.set_model_download_status(_("Download complete: {name}").format(name=Path(path).name), 100)
         self.refresh_models()
         self.current_worker = None
         self.current_mode = None
@@ -2595,8 +2710,8 @@ class MainWindow(QMainWindow):
         self.sync_action_controls()
 
     def on_download_error(self, message: str) -> None:
-        self.set_model_download_status(f"Download failed: {message}", 0)
-        QMessageBox.critical(self, "Download error", message)
+        self.set_model_download_status(_("Download failed: {error}").format(error=message), 0)
+        QMessageBox.critical(self, _("Download error"), message)
         self.current_worker = None
         self.current_mode = None
         self.active_download_model_key = None
@@ -2605,16 +2720,16 @@ class MainWindow(QMainWindow):
     def stop_transcription(self):
         if self.current_mode not in {"single", "batch"}:
             return
-        self.append_log("Stop requested by user...")
+        self.append_log(_("Stop requested by user..."))
         worker = getattr(self, "current_worker", None)
         if worker is not None:
             try:
                 worker.cancel()
             except Exception as exc:
-                self.append_log(f"Stop failed: {exc}")
+                self.append_log(_("Stop failed: {error}").format(error=exc))
 
     def on_transcription_cancelled(self):
-        self.append_log("Transcription cancelled.")
+        self.append_log(_("Transcription cancelled."))
         if self.current_single_index is not None and 0 <= self.current_single_index < len(self.batch_items):
             # Return the file to the queue so it can be retried.
             self.batch_items[self.current_single_index]["status"] = "queued"
@@ -2622,7 +2737,7 @@ class MainWindow(QMainWindow):
         self.current_single_index = None
         self.progress.setRange(0, 1)
         self.progress.setValue(0)
-        self.progress_label.setText("Cancelled")
+        self.progress_label.setText(_("Cancelled"))
         self.current_worker = None
         self.current_mode = None
         self.sync_action_controls()
@@ -2632,13 +2747,13 @@ class MainWindow(QMainWindow):
             if manual:
                 QMessageBox.information(
                     self,
-                    "Please wait",
-                    "Another operation is in progress. Try again when it finishes.",
+                    _("Please wait"),
+                    _("Another operation is in progress. Try again when it finishes."),
                 )
             return
         if not manual and self.engine_update_prompted:
             return
-        self.append_log("Checking for Whisper engine updates...")
+        self.append_log(_("Checking for Whisper engine updates..."))
         worker = EngineUpdateCheckWorker()
         worker.signals.log.connect(self.append_log)
         worker.signals.finished.connect(lambda info: self.on_engine_check_finished(info, manual))
@@ -2650,18 +2765,22 @@ class MainWindow(QMainWindow):
         self._engine_check_worker = None
         if not info:
             self.append_log(
-                f"Whisper engine is up to date ({engine_manager.installed_engine_version()})."
+                _("Whisper engine is up to date ({version}).").format(
+                    version=engine_manager.installed_engine_version()
+                )
             )
             if manual:
                 QMessageBox.information(
                     self,
-                    "Whisper engine",
-                    f"You already have the latest engine ({engine_manager.installed_engine_version()}).",
+                    _("Whisper engine"),
+                    _("You already have the latest engine ({version}).").format(
+                        version=engine_manager.installed_engine_version()
+                    ),
                 )
             return
-        self.append_log(f"Whisper engine update available: {info.get('version')}")
+        self.append_log(_("Whisper engine update available: {version}").format(version=info.get('version')))
         if self.current_worker is not None:
-            self.append_log("Engine update available, but skipped because the app is busy.")
+            self.append_log(_("Engine update available, but skipped because the app is busy."))
             return
         self.prompt_engine_update(info)
 
@@ -2669,22 +2788,24 @@ class MainWindow(QMainWindow):
         version = info.get("version", "?")
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Icon.Question)
-        box.setWindowTitle("Whisper engine update")
-        box.setText(f"A new Whisper engine ({version}) is available.")
+        box.setWindowTitle(_("Whisper engine update"))
+        box.setText(_("A new Whisper engine ({version}) is available.").format(version=version))
         box.setInformativeText(
-            "Updating will download the required components and replace the engine "
-            "used for transcription. Your models and transcripts are not affected.\n\n"
-            "Update now?"
+            _(
+                "Updating will download the required components and replace the engine "
+                "used for transcription. Your models and transcripts are not affected.\n\n"
+                "Update now?"
+            )
         )
-        update_btn = box.addButton("Update now", QMessageBox.ButtonRole.AcceptRole)
-        box.addButton("Later", QMessageBox.ButtonRole.RejectRole)
+        update_btn = box.addButton(_("Update now"), QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(_("Later"), QMessageBox.ButtonRole.RejectRole)
         box.setDefaultButton(update_btn)
         _fit_message_box_buttons(box)
         box.exec()
         if box.clickedButton() is update_btn:
             self.start_engine_update(info)
         else:
-            self.append_log("Engine update postponed by user.")
+            self.append_log(_("Engine update postponed by user."))
 
     def start_engine_update(self, info: dict) -> None:
         version = info.get("version", "?")
@@ -2697,8 +2818,9 @@ class MainWindow(QMainWindow):
         self.current_mode = "engine"
         self.progress.setRange(0, 0)
         self.progress.setFormat("")
-        self.progress_label.setText(f"Downloading Whisper engine {version}...")
-        self.append_log(f"Downloading Whisper engine {version}...")
+        downloading = _("Downloading Whisper engine {version}...").format(version=version)
+        self.progress_label.setText(downloading)
+        self.append_log(downloading)
         self.sync_action_controls()
         self.thread_pool.start(worker)
 
@@ -2708,7 +2830,9 @@ class MainWindow(QMainWindow):
             self.progress.setValue(done)
             self.progress.setFormat("%p%")
             self.progress_label.setText(
-                f"Downloading Whisper engine: {_format_bytes(done)} / {_format_bytes(total)}"
+                _("Downloading Whisper engine: {done} / {total}").format(
+                    done=_format_bytes(done), total=_format_bytes(total)
+                )
             )
         else:
             self.progress.setRange(0, 0)
@@ -2718,14 +2842,15 @@ class MainWindow(QMainWindow):
         self.current_mode = None
         self.progress.setRange(0, 1)
         self.progress.setValue(1)
-        self.progress.setFormat("Done")
-        self.progress_label.setText(f"Whisper engine updated to {version}")
-        self.append_log(f"Whisper engine updated to {version}")
+        self.progress.setFormat(_("Done"))
+        updated = _("Whisper engine updated to {version}").format(version=version)
+        self.progress_label.setText(updated)
+        self.append_log(updated)
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Icon.Information)
-        box.setWindowTitle("Engine updated")
-        box.setText(f"Whisper engine updated to {version}.")
-        box.setInformativeText("It will be used for the next transcription.")
+        box.setWindowTitle(_("Engine updated"))
+        box.setText(_("Whisper engine updated to {version}.").format(version=version))
+        box.setInformativeText(_("It will be used for the next transcription."))
         box.addButton(QMessageBox.StandardButton.Ok)
         _fit_message_box_buttons(box)
         box.exec()
@@ -2737,9 +2862,9 @@ class MainWindow(QMainWindow):
         self.progress.setRange(0, 1)
         self.progress.setValue(0)
         self.progress.setFormat("%p%")
-        self.progress_label.setText("Engine update failed")
-        self.append_log(f"ENGINE UPDATE ERROR: {message}")
-        QMessageBox.critical(self, "Engine update failed", message)
+        self.progress_label.setText(_("Engine update failed"))
+        self.append_log(_("ENGINE UPDATE ERROR: {message}").format(message=message))
+        QMessageBox.critical(self, _("Engine update failed"), message)
         self.sync_action_controls()
 
     def check_model_updates(self, manual: bool = False) -> None:
@@ -2747,13 +2872,13 @@ class MainWindow(QMainWindow):
             if manual:
                 QMessageBox.information(
                     self,
-                    "Please wait",
-                    "Another operation is in progress. Try again when it finishes.",
+                    _("Please wait"),
+                    _("Another operation is in progress. Try again when it finishes."),
                 )
             return
         if not manual and self.model_update_prompted:
             return
-        self.append_log("Checking for model updates...")
+        self.append_log(_("Checking for model updates..."))
         worker = ModelUpdateCheckWorker(self.model_manager)
         worker.signals.log.connect(self.append_log)
         worker.signals.finished.connect(lambda updates: self.on_model_check_finished(updates, manual))
@@ -2764,13 +2889,15 @@ class MainWindow(QMainWindow):
         self.model_update_prompted = True
         self._model_check_worker = None
         if not updates:
-            self.append_log("Models are up to date.")
+            self.append_log(_("Models are up to date."))
             if manual:
-                QMessageBox.information(self, "Models", "Your installed models are up to date.")
+                QMessageBox.information(self, _("Models"), _("Your installed models are up to date."))
             return
-        self.append_log("Model update available: " + ", ".join(m.label for m in updates))
+        self.append_log(
+            _("Model update available: {names}").format(names=", ".join(m.label for m in updates))
+        )
         if self.current_worker is not None:
-            self.append_log("Model update available, but skipped because the app is busy.")
+            self.append_log(_("Model update available, but skipped because the app is busy."))
             return
         self.prompt_model_update(updates)
 
@@ -2778,21 +2905,23 @@ class MainWindow(QMainWindow):
         names = ", ".join(m.label for m in updates)
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Icon.Question)
-        box.setWindowTitle("Model update")
-        box.setText(f"An updated version is available for: {names}.")
+        box.setWindowTitle(_("Model update"))
+        box.setText(_("An updated version is available for: {names}.").format(names=names))
         box.setInformativeText(
-            "Updating re-downloads the model file(s) and verifies them by checksum. "
-            "This can be a large download.\n\nUpdate now?"
+            _(
+                "Updating re-downloads the model file(s) and verifies them by checksum. "
+                "This can be a large download.\n\nUpdate now?"
+            )
         )
-        update_btn = box.addButton("Update now", QMessageBox.ButtonRole.AcceptRole)
-        box.addButton("Later", QMessageBox.ButtonRole.RejectRole)
+        update_btn = box.addButton(_("Update now"), QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(_("Later"), QMessageBox.ButtonRole.RejectRole)
         box.setDefaultButton(update_btn)
         _fit_message_box_buttons(box)
         box.exec()
         if box.clickedButton() is update_btn:
             self.start_model_update(updates)
         else:
-            self.append_log("Model update postponed by user.")
+            self.append_log(_("Model update postponed by user."))
 
     def start_model_update(self, updates: list) -> None:
         worker = ModelUpdateWorker(self.model_manager, updates)
@@ -2804,8 +2933,8 @@ class MainWindow(QMainWindow):
         self.current_mode = "modeldl"
         self.progress.setRange(0, 0)
         self.progress.setFormat("")
-        self.progress_label.setText("Updating model(s)...")
-        self.append_log("Updating model(s)...")
+        self.progress_label.setText(_("Updating model(s)..."))
+        self.append_log(_("Updating model(s)..."))
         self.sync_action_controls()
         self.thread_pool.start(worker)
 
@@ -2815,7 +2944,9 @@ class MainWindow(QMainWindow):
             self.progress.setValue(done)
             self.progress.setFormat("%p%")
             self.progress_label.setText(
-                f"Updating model: {_format_bytes(done)} / {_format_bytes(total)}"
+                _("Updating model: {done} / {total}").format(
+                    done=_format_bytes(done), total=_format_bytes(total)
+                )
             )
         else:
             self.progress.setRange(0, 0)
@@ -2825,11 +2956,11 @@ class MainWindow(QMainWindow):
         self.current_mode = None
         self.progress.setRange(0, 1)
         self.progress.setValue(1)
-        self.progress.setFormat("Done")
-        self.progress_label.setText("Model(s) updated")
-        self.append_log(f"Model(s) updated: {', '.join(keys)}")
+        self.progress.setFormat(_("Done"))
+        self.progress_label.setText(_("Model(s) updated"))
+        self.append_log(_("Model(s) updated: {names}").format(names=', '.join(keys)))
         self.refresh_models()
-        QMessageBox.information(self, "Models updated", "The selected model(s) were updated.")
+        QMessageBox.information(self, _("Models updated"), _("The selected model(s) were updated."))
         self.sync_action_controls()
 
     def on_model_update_error(self, message: str) -> None:
@@ -2838,17 +2969,17 @@ class MainWindow(QMainWindow):
         self.progress.setRange(0, 1)
         self.progress.setValue(0)
         self.progress.setFormat("%p%")
-        self.progress_label.setText("Model update failed")
-        self.append_log(f"MODEL UPDATE ERROR: {message}")
-        QMessageBox.critical(self, "Model update failed", message)
+        self.progress_label.setText(_("Model update failed"))
+        self.append_log(_("MODEL UPDATE ERROR: {message}").format(message=message))
+        QMessageBox.critical(self, _("Model update failed"), message)
         self.sync_action_controls()
 
     def show_security_help(self) -> None:
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Icon.Information)
-        box.setWindowTitle("macOS security & permissions")
-        box.setText("Allowing Transcriber-LP and its Whisper engine on macOS")
-        box.setInformativeText(
+        box.setWindowTitle(_("macOS security & permissions"))
+        box.setText(_("Allowing Transcriber-LP and its Whisper engine on macOS"))
+        box.setInformativeText(_(
             "Usually you don't need to change anything — the app and the "
             "downloaded engine run without prompts. These steps are only for the "
             "rare cases below.\n\n"
@@ -2867,8 +2998,8 @@ class MainWindow(QMainWindow):
             "(or Full Disk Access).\n"
             "2. Enable access for Transcriber-LP.\n\n"
             "Use the button below to jump straight to Privacy & Security."
-        )
-        open_btn = box.addButton("Open Privacy & Security", QMessageBox.ButtonRole.ActionRole)
+        ))
+        open_btn = box.addButton(_("Open Privacy & Security"), QMessageBox.ButtonRole.ActionRole)
         box.addButton(QMessageBox.StandardButton.Close)
         _fit_message_box_buttons(box)
         box.exec()
@@ -2878,55 +3009,71 @@ class MainWindow(QMainWindow):
             )
 
     def show_help(self) -> None:
-        manual = (
-            "Transcriber-LP Manual:\n\n"
-            "1) Aggiungi uno o piu file audio/video con 'Add or Drop files here' o trascinandoli nella finestra: ogni file entra nella Queue. I file trascinati insieme vengono aggiunti dal piu vecchio al piu nuovo per data.\n"
-            "2) Scegli il formato di uscita: txt, srt o vtt.\n"
-            "3) Controlla Current Model. Se non c'e un modello, l'app propone il download o apre Settings.\n"
-            "4) Opzionalmente imposta la lingua sorgente o lascia Auto-detect per la rilevazione automatica.\n"
-            "5) Scegli se mantenere la lingua originale o tradurre in inglese.\n"
-            "6) Abilita Timestamped output se vuoi timecode nel TXT e un CSV con i timestamp.\n"
-            "7) Clicca Transcribe selected per trascrivere solo il file selezionato nella coda; usa Stop per annullare la trascrizione in corso.\n"
-            "8) Usa Reset per azzerare coda, anteprima, editor e progresso e iniziare una nuova sessione: gli output gia salvati su disco non vengono toccati.\n\n"
-            "Queue:\n"
-            "- La coda e una tabella con le colonne File, Date e Status: clicca un'intestazione per ordinare la coda (di nuovo per invertire). L'ordinamento e disattivato durante una trascrizione.\n"
-            "- Riordina manualmente la coda trascinando le righe, con i pulsanti freccia su/giu accanto a Remove, o dal menu contestuale (Sposta su / Sposta giu). Il riordino manuale sostituisce l'ordinamento per colonna ed e disattivato durante una trascrizione.\n"
-            "- I file restano nella coda: ▶ in corso, ✓ completato, ✗ fallito. Non spariscono dopo la trascrizione.\n"
-            "- Usa Transcribe queue per trascrivere in sequenza tutti i file non ancora completati nello stesso output folder.\n"
-            "- La barra mostra l'avanzamento (X/Y) e quali file sono stati fatti.\n"
-            "- Le icone in basso a destra: ✓ rimuove i completati (Clear done), il cestino svuota tutta la coda (Clear all).\n"
-            "- Retrieve output (o doppio click) riapre un output completato nell'editor.\n\n"
-            "Review:\n"
-            "- A fine trascrizione (singola o coda) la finestra di conferma offre Open output folder per aprire direttamente la cartella dei file generati.\n"
-            "- Il file sorgente selezionato viene caricato nel player di anteprima.\n"
-            "- Quando la trascrizione finisce, il file generato si apre nel Transcript Editor.\n"
-            "- Correggi il testo e usa Save changes per salvare sullo stesso file dopo conferma.\n"
-            "- Usa Open transcript per aprire una trascrizione esistente.\n\n"
-            "Appearance:\n"
-            "- Usa View > Theme per passare tra tema chiaro e tema scuro.\n"
-            "- La scelta del tema viene ricordata al prossimo avvio.\n\n"
-            "Note:\n"
-            "- Le trascrizioni vengono salvate in ~/Library/Application Support/Transcriber-LP/outputs.\n"
-            "- I modelli scaricati vengono memorizzati in ~/Library/Application Support/Transcriber-LP/models.\n"
-            "- Se non è presente nessun modello, l'app propone un download verificato e Current Model apre Settings.\n"
-            "- Assicurati di avere i binari ffmpeg e whisper-cli in third_party/macos quando crei il bundle.\n"
-            "- Usa solo componenti open source e conserva le attribuzioni in docs/THIRD_PARTY_NOTICE.md.\n"
-        )
-        QMessageBox.information(self, "User Manual", manual)
+        QMessageBox.information(self, _("User Manual"), manual_text())
 
     def show_open_source_notices(self) -> None:
-        QMessageBox.information(self, "Open-source licenses", THIRD_PARTY_NOTICE_TEXT)
+        # The third-party notice is legal attribution text: kept in English.
+        QMessageBox.information(self, _("Open-source licenses"), THIRD_PARTY_NOTICE_TEXT)
 
     def show_about(self) -> None:
         QMessageBox.information(
             self,
-            "About Transcriber-LP",
-            (
-                f"Transcriber-LP {APP_VERSION}\n\n"
+            _("About Transcriber-LP"),
+            f"Transcriber-LP {APP_VERSION}\n\n"
+            + _(
                 "Offline desktop transcription and review app for macOS.\n"
                 "Versioning follows semantic versioning from the first tracked public-ready baseline."
             ),
         )
+
+    def choose_language(self, language: str) -> None:
+        """Save the UI language for the next launch and offer to restart now."""
+        code = normalize_language(language)
+        self.settings.setValue(LANGUAGE_SETTINGS_KEY, code)
+        self.settings.sync()
+        action = getattr(self, "language_action_by_code", {}).get(code)
+        if action is not None:
+            action.setChecked(True)
+        if code == current_language():
+            # Back to the language already in use: nothing to restart.
+            return
+        if self._prompt_language_restart():
+            self.restart_application()
+
+    def _prompt_language_restart(self) -> bool:
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Information)
+        box.setWindowTitle(_("Language"))
+        box.setText(_("The new language will be applied when Transcriber-LP restarts."))
+        if self.current_worker is not None:
+            # Restarting now would interrupt the running operation.
+            box.setInformativeText(
+                _("An operation is in progress, so the app will not restart now. The new language will be used the next time you open Transcriber-LP.")
+            )
+            box.addButton(QMessageBox.StandardButton.Ok)
+            _fit_message_box_buttons(box)
+            box.exec()
+            return False
+        restart_btn = box.addButton(_("Restart now"), QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(_("Later"), QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(restart_btn)
+        _fit_message_box_buttons(box)
+        box.exec()
+        return box.clickedButton() is restart_btn
+
+    def restart_application(self) -> None:
+        command = restart_command()
+        if command is None or not launch_detached(command):
+            QMessageBox.information(
+                self,
+                _("Language"),
+                _("Transcriber-LP could not restart automatically. Quit and reopen the app to use the new language."),
+            )
+            return
+        self.close()
+        app = QApplication.instance()
+        if app is not None:
+            app.quit()
 
     def _settings_bool(self, key: str, default: bool) -> bool:
         value = self.settings.value(key, default)

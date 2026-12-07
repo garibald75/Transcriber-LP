@@ -18,6 +18,7 @@ from .command_builder import (
 )
 from .engine_manager import whisper_cli_path
 from .paths import bundled_bin, outputs_dir, temp_dir
+from app.i18n import _
 
 # A run of this many (or more) consecutive segments with the same normalized
 # text is treated as a probable repetition loop rather than coincidental
@@ -61,7 +62,7 @@ class Transcriber:
     @staticmethod
     def _ensure_executable(path: Path) -> Path:
         if not path.exists():
-            raise FileNotFoundError(f"Missing bundled binary: {path}")
+            raise FileNotFoundError(_("Missing bundled binary: {path}").format(path=path))
         mode = path.stat().st_mode
         path.chmod(mode | 0o111)
         return path
@@ -75,8 +76,8 @@ class Transcriber:
     def transcribe(self, options: TranscriptionOptions, log_cb=None) -> Path:
         self._cancel_requested = False
         input_file = Path(options.input_file)
-        self._validate_file(input_file, "Input file")
-        self._validate_file(Path(options.model_file), "Model file")
+        self._validate_file(input_file, _("Input file"))
+        self._validate_file(Path(options.model_file), _("Model file"))
 
         wav_path, out_dir, out_base = self._prepare_paths(input_file, options)
         self._log(log_cb, "=== TRANSCRIBER START ===")
@@ -114,8 +115,8 @@ class Transcriber:
             self._verify_output_file(timestamp_file)
             if options.output_format == "txt":
                 self._write_timestamped_text_file(timestamp_file, output_file)
-                self._log(log_cb, f"Timestamped text saved: {output_file}")
-            self._log(log_cb, f"Timestamp sidecar saved: {timestamp_file}")
+                self._log(log_cb, _("Timestamped text saved: {path}").format(path=output_file))
+            self._log(log_cb, _("Timestamp sidecar saved: {path}").format(path=timestamp_file))
 
         loop_warnings = self.detect_repetition_loops(whisper_lines)
         self.last_loop_warnings = loop_warnings
@@ -164,7 +165,9 @@ class Transcriber:
                     if len(sample) > 70:
                         sample = sample[:70] + "..."
                     warnings.append(
-                        f"segment repeated {run_len}x from {t0} to {t1}: \"{sample}\""
+                        _('segment repeated {count}x from {start} to {end}: "{sample}"').format(
+                            count=run_len, start=t0, end=t1, sample=sample
+                        )
                     )
                 run_start = i
         return warnings
@@ -175,21 +178,21 @@ class Transcriber:
             existing = output_file.read_text(encoding="utf-8")
         except OSError:
             return
-        block = [
-            "",
-            "",
-            "---",
-            "⚠ Transcriber-LP: possible transcription loop(s) detected. The decoder may",
-            "have repeated itself instead of transcribing real speech in these ranges --",
-            "please double-check them against the source audio:",
-        ]
+        block = ["", "", "---"]
+        block.extend(
+            _(
+                "⚠ Transcriber-LP: possible transcription loop(s) detected. The decoder may\n"
+                "have repeated itself instead of transcribing real speech in these ranges --\n"
+                "please double-check them against the source audio:"
+            ).splitlines()
+        )
         block.extend(f"  - {warning}" for warning in warnings)
         block.append("---")
         output_file.write_text(existing + "\n".join(block) + "\n", encoding="utf-8")
 
     def _validate_file(self, path: Path, label: str) -> None:
         if not path.exists():
-            raise FileNotFoundError(f"{label} not found: {path}")
+            raise FileNotFoundError(_("{label} not found: {path}").format(label=label, path=path))
 
     def _prepare_paths(self, input_file: Path, options: TranscriptionOptions) -> tuple[Path, Path, Path]:
         tmp = temp_dir()
@@ -216,7 +219,7 @@ class Transcriber:
     @staticmethod
     def _verify_output_file(output_file: Path) -> None:
         if not output_file.exists():
-            raise FileNotFoundError(f"Expected output not found: {output_file}")
+            raise FileNotFoundError(_("Expected output not found: {path}").format(path=output_file))
 
     @staticmethod
     def _output_file(out_base: Path, extension: str) -> Path:
@@ -313,7 +316,7 @@ class Transcriber:
 
             if rc != 0:
                 raise RuntimeError(
-                    f"{label} failed with exit code {rc}\n"
+                    _("{label} failed with exit code {code}").format(label=label, code=rc) + "\n"
                     f"CMD: {' '.join(cmd)}\n"
                     f"OUTPUT:\n" + "\n".join(output_lines[-300:])
                 )
@@ -324,21 +327,21 @@ class Transcriber:
 
     def _terminate_process_group(self, process: subprocess.Popen, log_cb, label: str) -> None:
         try:
-            self._log(log_cb, f"Stopping {label} process...")
+            self._log(log_cb, _("Stopping {label} process...").format(label=label))
             if os.name != "nt":
                 os.killpg(process.pid, signal.SIGTERM)
             else:
                 process.terminate()
         except Exception as exc:
-            self._log(log_cb, f"Graceful stop failed: {exc}")
+            self._log(log_cb, _("Graceful stop failed: {error}").format(error=exc))
         try:
             process.wait(timeout=3)
         except Exception:
             try:
-                self._log(log_cb, f"Force killing {label} process...")
+                self._log(log_cb, _("Force killing {label} process...").format(label=label))
                 if os.name != "nt":
                     os.killpg(process.pid, signal.SIGKILL)
                 else:
                     process.kill()
             except Exception as exc:
-                self._log(log_cb, f"Force kill failed: {exc}")
+                self._log(log_cb, _("Force kill failed: {error}").format(error=exc))

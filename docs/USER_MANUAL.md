@@ -1,6 +1,6 @@
 # Transcriber-LP User Manual
 
-Current version: `0.8.6`
+Current version: `0.9.0`
 
 Versioning starts at `0.1.0` for the first tracked public-ready baseline. The source of truth is `app/version.py`.
 
@@ -54,13 +54,13 @@ Queue controls:
 - **Remove** — remove the selected file from the queue.
 - **Move up / Move down** (arrow icons) — move the selected file one position up or down; you can also drag rows to reorder.
 - **Clear done** (✓ icon, bottom-right) — remove all completed (`✓`) files from the queue.
-- **Reset queue** (trash icon, bottom-right; also right-click → **Reset coda**) — empty the queue, after a confirmation prompt.
+- **Reset queue** (trash icon, bottom-right; also right-click → **Reset queue**) — empty the queue, after a confirmation prompt.
 - **Retrieve output** — select a completed item (or double-click it) to load its source media in the preview player and open the generated transcript in the editor.
 
 Right-click a row for more options:
 
-- **Rinomina...** — give the item a custom display name in the queue. This is cosmetic only: it does not rename the file on disk and does not change the transcription output's file name.
-- **Informazioni file** — a details dialog with the name, full path, status, date, duration, size, and (when present) the output file name and any error, plus a built-in preview player (play/pause, ±10s skip, seek, and 1x–2x playback speed) so you can review the source without disturbing the main preview panel.
+- **Rename...** — give the item a custom display name in the queue. This is cosmetic only: it does not rename the file on disk and does not change the transcription output's file name.
+- **File info** — a details dialog with the name, full path, status, date, duration, size, and (when present) the output file name and any error, plus a built-in preview player (play/pause, ±10s skip, seek, and 1x–2x playback speed) so you can review the source without disturbing the main preview panel.
 
 Hovering a row also shows its full path as a tooltip.
 
@@ -134,6 +134,14 @@ Poor audio quality increases the chance of language misdetection. If you experie
 Currently, **translation to English is the only supported translation mode** because Whisper.cpp natively translates to English only. Other translation targets require external tools and are not included in this release.
 
 To keep the original language, choose **"Keep original language"** in the Translation target dropdown.
+
+## Interface Language
+
+The interface is available in Italian and English. Italian is the default on first launch.
+
+To switch, open `Settings > Language` (in Italian: `Impostazioni > Lingua`) and choose `Italiano` or `English`. The choice is saved in user settings. The new language is applied when the app restarts: choose `Restart now` to relaunch immediately, or `Later` to keep working and get the new language the next time you open Transcriber-LP. If a transcription or download is running, the app does not restart and the language changes on the next launch.
+
+This manual uses the English labels. The built-in manual (`Help`) is available in both languages and follows the interface language.
 
 ## Appearance
 

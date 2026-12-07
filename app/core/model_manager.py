@@ -8,6 +8,7 @@ from pathlib import Path
 import requests
 
 from .paths import bundled_models_dir, models_dir
+from app.i18n import _
 
 # Maintainer-controlled catalog of models + checksums, kept up to date by CI from
 # HuggingFace. The app reads it at runtime to learn about new/updated models and
@@ -180,23 +181,25 @@ class ModelManager:
                 return user_path
             if bundled_path.exists():
                 return bundled_path
-            raise FileNotFoundError(f"Model not found: {model_key}")
+            raise FileNotFoundError(_("Model not found: {model}").format(model=model_key))
 
         for folder in (self.user_models_dir, self.bundled_dir):
             candidate = folder / f"ggml-{model_key}.bin"
             if candidate.exists():
                 return candidate
 
-        raise FileNotFoundError(f"Model not found: {model_key}")
+        raise FileNotFoundError(_("Model not found: {model}").format(model=model_key))
 
     def download_model(self, model_key: str, progress_cb=None, definition: ModelDefinition | None = None) -> Path:
         # ``definition`` lets the update flow pass a fresh manifest entry (with an
         # updated checksum); normal downloads fall back to the built-in catalog.
         model = definition or MODEL_DEFS.get(model_key)
         if model is None:
-            raise ValueError(f"Unsupported model: {model_key}")
+            raise ValueError(_("Unsupported model: {model}").format(model=model_key))
         if not (model.sha256 or model.sha1):
-            raise ValueError(f"Model download is not enabled without a checksum: {model.filename}")
+            raise ValueError(
+                _("Model download is not enabled without a checksum: {filename}").format(filename=model.filename)
+            )
 
         target = self.user_models_dir / model.filename
         temp = target.with_suffix(".part")
@@ -231,13 +234,13 @@ class ModelManager:
             actual = _sha256_file(temp)
             if actual.lower() != model.sha256.lower():
                 temp.unlink(missing_ok=True)
-                raise ValueError(f"Checksum mismatch for {model.filename}")
+                raise ValueError(_("Checksum mismatch for {filename}").format(filename=model.filename))
             verified["sha256"] = actual.lower()
         elif model.sha1:
             actual = _sha1_file(temp)
             if actual != model.sha1:
                 temp.unlink(missing_ok=True)
-                raise ValueError(f"Checksum mismatch for {model.filename}")
+                raise ValueError(_("Checksum mismatch for {filename}").format(filename=model.filename))
             verified["sha1"] = actual
         return verified
 
@@ -283,7 +286,7 @@ class ModelManager:
     def installed_model_labels(self) -> list[str]:
         return [
             f"{MODEL_DEFS.get(key).label if key in MODEL_DEFS else key} ({source})"
-            for key, _, source in self.available_models()
+            for key, _path, source in self.available_models()
         ]
 
 

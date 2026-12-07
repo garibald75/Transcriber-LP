@@ -6,6 +6,8 @@ from PySide6.QtCore import QEasingCurve, QPropertyAnimation, Qt
 from PySide6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent
 from PySide6.QtWidgets import QGraphicsOpacityEffect, QLabel, QWidget
 
+from app.i18n import _
+
 
 class DropArea(QWidget):
     """A container whose entire area accepts dropped media files.
@@ -21,7 +23,7 @@ class DropArea(QWidget):
         self.on_files_picked = on_files_picked
         self.setAcceptDrops(True)
 
-        self._overlay = QLabel("Drop your files here", self)
+        self._overlay = QLabel(_("Drop your files here"), self)
         self._overlay.setObjectName("dropOverlay")
         self._overlay.setAlignment(Qt.AlignCenter)
         # Let drag events pass straight to this widget so moving the cursor over
