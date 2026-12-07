@@ -2725,16 +2725,10 @@ class MainWindow(QMainWindow):
         box.setIcon(QMessageBox.Icon.Information)
         box.setWindowTitle("Engine updated")
         box.setText(f"Whisper engine updated to {version}.")
-        box.setInformativeText(
-            "It will be used for the next transcription.\n\n"
-            "If macOS blocks the new engine, see the security steps."
-        )
-        security_btn = box.addButton("macOS security & permissions", QMessageBox.ButtonRole.ActionRole)
+        box.setInformativeText("It will be used for the next transcription.")
         box.addButton(QMessageBox.StandardButton.Ok)
         _fit_message_box_buttons(box)
         box.exec()
-        if box.clickedButton() is security_btn:
-            self.show_security_help()
         self.sync_action_controls()
 
     def on_engine_update_error(self, message: str) -> None:

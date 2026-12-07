@@ -2,6 +2,10 @@
 
 Transcriber-LP follows semantic versioning. The first tracked baseline starts at `0.1.0`.
 
+## 0.8.6 - 2026-12-07
+
+- Removed the "macOS security & permissions" button and the "If macOS blocks the new engine..." note from the "Engine updated" dialog. The app already strips quarantine from the downloaded engine, so the button showed up after every update without being needed. The same guide is still available from `Help > macOS security & permissions...`.
+
 ## 0.8.5 - 2026-08-27
 
 - Added automatic detection of Whisper transcription loops: after each transcription, the app scans the decoded segments for runs of 3+ consecutive near-identical segments (the signature of the decoder getting stuck repeating itself instead of transcribing real speech) and flags them with exact timestamps. Flagged runs are logged prominently, appended as a note to `.txt` outputs, and surfaced in the completion dialog with a warning icon and an "Advanced settings..." shortcut.
