@@ -227,7 +227,7 @@ DESIGN_TOKENS = {
 
 
 # Glyph + palette colour key shown next to each queued file. The "done" glyph is
-# the checkmark the user asked for; finished items stay in the queue rather than
+# the completion checkmark; finished items stay in the queue rather than
 # being removed.
 QUEUE_STATUS_DISPLAY = {
     "queued": ("○", "muted"),
