@@ -790,6 +790,7 @@ class MainWindow(QMainWindow):
         self._duration_probes_inflight: set[str] = set()
         self.current_worker = None
         self.current_mode: str | None = None
+        self._close_after_stop = False
         self.current_single_index: int | None = None
         self.batch_index_map: list[int] = []
         # Active queue sort: (column index, descending) or None for insertion order.
@@ -1761,6 +1762,9 @@ class MainWindow(QMainWindow):
         self.media_slider.setEnabled(self.media_loaded)
         self._set_download_controls_enabled(not is_busy)
         self._sync_button_cursors()
+        if self._close_after_stop and not is_busy:
+            self._close_after_stop = False
+            QTimer.singleShot(0, self.close)
 
     def start_batch_transcription(self) -> None:
         # Only transcribe files that are not already done, so completed (✓) items
@@ -1826,7 +1830,11 @@ class MainWindow(QMainWindow):
         )
         self.append_log(_("Starting queue transcription: {count} file(s)").format(count=self.batch_total))
 
-        worker = BatchTranscribeWorker(options_list)
+        try:
+            worker = BatchTranscribeWorker(options_list)
+        except OSError as exc:
+            self.on_worker_error(str(exc))
+            return
         worker.signals.log.connect(self.append_log)
         worker.signals.error.connect(self.on_worker_error)
         worker.signals.cancelled.connect(self.on_batch_cancelled)
@@ -2245,6 +2253,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(close_btn, alignment=Qt.AlignmentFlag.AlignRight)
 
         self.model_settings_dialog = dialog
+        self._set_download_controls_enabled(self.current_worker is None)
         self._apply_theme()
         return dialog
 
@@ -2390,7 +2399,11 @@ class MainWindow(QMainWindow):
         self.progress.setRange(0, 0)
         self.progress.setFormat("")
         self.append_log(_("Starting transcription..."))
-        worker = TranscribeWorker(opts)
+        try:
+            worker = TranscribeWorker(opts)
+        except OSError as exc:
+            self.on_worker_error(str(exc))
+            return
         worker.signals.log.connect(self.append_log)
         worker.signals.error.connect(self.on_worker_error)
         worker.signals.finished.connect(self.on_transcription_finished)
@@ -2625,6 +2638,23 @@ class MainWindow(QMainWindow):
         return choice == buttons.Discard
 
     def closeEvent(self, event) -> None:
+        if self.current_worker is not None:
+            event.ignore()
+            if self.current_mode not in {"single", "batch"}:
+                QMessageBox.information(self, _("Please wait"), _("Another operation is in progress. Try again when it finishes."))
+                return
+            if self._close_after_stop:
+                return
+            buttons = QMessageBox.StandardButton
+            worker = self.current_worker
+            choice = QMessageBox.question(
+                self, _("Transcription"), _("Stop transcription and close?"),
+                buttons.Yes | buttons.No, buttons.No,
+            )
+            if choice == buttons.Yes and self.current_worker is worker:
+                self._close_after_stop = True
+                self.stop_transcription()
+            return
         if not self._confirm_editor_change():
             event.ignore()
             return
@@ -2699,6 +2729,8 @@ class MainWindow(QMainWindow):
         return True
 
     def download_model(self, model_key: str) -> None:
+        if self.current_worker is not None:
+            return
         model = MODEL_DEFS.get(model_key)
         label = model.label if model else model_key
         self.set_model_download_status(_("Preparing download: {model}").format(model=label), 0)

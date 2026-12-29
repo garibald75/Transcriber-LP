@@ -225,7 +225,8 @@ class MainWindowLanguageSmokeTests(unittest.TestCase):
         from app.ui.main_window import MainWindow
 
         set_language(language)
-        window = MainWindow()
+        with mock.patch("app.ui.main_window.QTimer.singleShot"):
+            window = MainWindow()
         self.addCleanup(window.close)
         return window
 

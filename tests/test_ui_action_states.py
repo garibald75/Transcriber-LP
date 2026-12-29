@@ -3,7 +3,7 @@ import sys
 import time
 import unittest
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -31,11 +31,13 @@ class UiActionStateTests(unittest.TestCase):
         # UI texts are asserted in English: pin the language before building.
         self._previous_language = current_language()
         set_language("en")
-        self.window = MainWindow()
+        with patch("app.ui.main_window.QTimer.singleShot"):
+            self.window = MainWindow()
         self.window.model_combo.clear()
         self.window.sync_action_controls()
 
     def tearDown(self):
+        self.window.current_worker = None
         self.window.close()
         set_language(self._previous_language)
 
@@ -81,6 +83,28 @@ class UiActionStateTests(unittest.TestCase):
         self.window.current_mode = None
         self.window.sync_action_controls()
         self.assertFalse(self.window.stop_btn.isEnabled())
+
+    def test_close_waits_for_stop_and_download_cannot_replace_worker(self):
+        w = self.window
+        worker = Mock()
+        w.current_worker = worker
+        w.current_mode = "single"
+        try:
+            w._ensure_model_settings_dialog()
+            self.assertFalse(w.download_base_btn.isEnabled())
+            w.download_model("base")
+            self.assertIs(w.current_worker, worker)
+            with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No):
+                self.assertFalse(w.close())
+                worker.cancel.assert_not_called()
+            with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+                self.assertFalse(w.close())
+                worker.cancel.assert_called_once()
+            with patch("app.ui.main_window.QTimer.singleShot") as schedule:
+                w.on_transcription_cancelled()
+                schedule.assert_called_once_with(0, w.close)
+        finally:
+            w.current_worker = None
 
     def test_disabled_action_buttons_use_inactive_cursors(self):
         self.assertEqual(self.window.transcribe_btn.cursor().shape(), self.window.stop_btn.cursor().shape())

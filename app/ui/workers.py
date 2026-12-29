@@ -7,7 +7,7 @@ from PySide6.QtCore import QObject, QRunnable, Signal
 
 from app.core import engine_manager
 from app.core.media_probe import probe_duration
-from app.core.transcriber import Transcriber, TranscriptionOptions
+from app.core.transcriber import Transcriber, TranscriptionCancelled, TranscriptionOptions
 from app.i18n import _
 
 
@@ -38,14 +38,13 @@ class BaseWorker(QRunnable):
         raise NotImplementedError
 
     def _handle_error(self, exc: Exception) -> None:
+        if isinstance(exc, TranscriptionCancelled):
+            self.signals.cancelled.emit()
+            return
         tb = traceback.format_exc()
         self.signals.log.emit("=== WORKER TRACEBACK ===")
         self.signals.log.emit(tb)
-        message = str(exc)
-        if "Operation cancelled by user." in message or "Operation cancelled before process start." in message:
-            self.signals.cancelled.emit()
-        else:
-            self.signals.error.emit(f"{exc}\n\n{tb}")
+        self.signals.error.emit(f"{exc}\n\n{tb}")
 
 
 class TranscribeWorker(BaseWorker):
@@ -95,11 +94,11 @@ class BatchTranscribeWorker(BaseWorker):
 
             try:
                 output = self.transcriber.transcribe(options, log_cb=self.signals.log.emit)
+            except TranscriptionCancelled:
+                self.signals.cancelled.emit()
+                return
             except Exception as exc:
                 message = str(exc)
-                if "Operation cancelled by user." in message or "Operation cancelled before process start." in message:
-                    self.signals.cancelled.emit()
-                    return
                 self.signals.item_failed.emit(index, message)
                 self.signals.log.emit(f"=== BATCH ITEM {index + 1}/{total} FAILED === {message}")
                 results.append({"input": options.input_file, "output": None, "error": message})

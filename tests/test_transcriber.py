@@ -1,10 +1,11 @@
+import sys
 import unittest
 from tempfile import TemporaryDirectory
 from pathlib import Path
 
 from unittest.mock import patch
 
-from app.core.transcriber import Transcriber, TranscriptionOptions
+from app.core.transcriber import Transcriber, TranscriptionCancelled, TranscriptionOptions
 from app.i18n import current_language, set_language
 
 
@@ -72,9 +73,40 @@ class TranscriberOutputPathTests(unittest.TestCase):
             self.assertEqual(output_file.read_text(encoding="utf-8"), "[00:00:01.000 - 00:00:02.500] Hello.\n")
 
 
+class ProcessTests(unittest.TestCase):
+    def setUp(self):
+        self.runner = object.__new__(Transcriber)
+        self.runner._cancel_requested = False
+        self.runner._current_process = None
+
+    def test_invalid_utf8_does_not_interrupt_output(self):
+        cmd = [sys.executable, "-B", "-c", "import os; os.write(1, bytes([255, 10, 65]))"]
+        self.assertEqual(self.runner._run("test", cmd), ["\ufffd", "A"])
+
+    def test_cancel_before_start_is_not_lost(self):
+        self.runner.cancel()
+        with self.assertRaises(TranscriptionCancelled):
+            self.runner.transcribe(TranscriptionOptions(Path("input"), Path("model"), "auto", "txt"))
+
+    def test_reader_failure_reaps_process(self):
+        cmd = [sys.executable, "-B", "-c", "import time; print(1, flush=True); time.sleep(10)"]
+        processes = []
+
+        def observe(line):
+            if line == "[test] 1":
+                processes.append(self.runner._current_process)
+                raise ValueError("reader")
+
+        with self.assertRaises(ValueError):
+            self.runner._run("test", cmd, observe)
+        self.assertIsNotNone(processes[0].returncode)
+        self.assertIsNone(self.runner._current_process)
+
+
 class OutputProtectionTests(unittest.TestCase):
     def simulate(self, root, name, timestamps=False, fail=False):
         transcriber = object.__new__(Transcriber)
+        transcriber._cancel_requested = False
         transcriber.ffmpeg_path = Path("ffmpeg")
         transcriber.whisper_path = Path("whisper-cli")
         source = root / "input.mp4"

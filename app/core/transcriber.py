@@ -49,6 +49,10 @@ class TranscriptionOptions:
     no_speech_threshold: float = DEFAULT_NO_SPEECH_THRESHOLD
 
 
+class TranscriptionCancelled(RuntimeError):
+    pass
+
+
 class Transcriber:
     def __init__(self) -> None:
         self.ffmpeg_path = self._ensure_executable(bundled_bin("ffmpeg"))
@@ -75,7 +79,8 @@ class Transcriber:
             self._terminate_process_group(proc, log_cb, "current")
 
     def transcribe(self, options: TranscriptionOptions, log_cb=None) -> Path:
-        self._cancel_requested = False
+        if self._cancel_requested:
+            raise TranscriptionCancelled()
         input_file = Path(options.input_file)
         self._validate_file(input_file, _("Input file"))
         self._validate_file(Path(options.model_file), _("Model file"))
@@ -86,6 +91,8 @@ class Transcriber:
         with tempfile.TemporaryDirectory(dir=temp_dir()) as work:
             base = Path(work) / "result"
             self._decode(options, Path(work) / "audio.wav", base, log_cb)
+            if self._cancel_requested:
+                raise TranscriptionCancelled()
             extensions = [options.output_format]
             if options.save_timestamps:
                 extensions.append("csv")
@@ -302,7 +309,7 @@ class Transcriber:
 
     def _run(self, label: str, cmd: list[str], log_cb=None, env=None) -> list[str]:
         if self._cancel_requested:
-            raise RuntimeError("Operation cancelled before process start.")
+            raise TranscriptionCancelled()
 
         self._log(log_cb, f"=== {label} COMMAND ===")
         self._log(log_cb, " ".join(cmd))
@@ -314,30 +321,32 @@ class Transcriber:
             cmd,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             bufsize=1,
             env=env,
-            preexec_fn=os.setsid if os.name != "nt" else None,
+            start_new_session=os.name != "nt",
         )
         self._current_process = process
 
         output_lines: list[str] = []
 
         try:
+            if self._cancel_requested:
+                raise TranscriptionCancelled()
             if process.stdout is not None:
                 for line in process.stdout:
                     line = line.rstrip()
                     output_lines.append(line)
                     self._log(log_cb, f"[{label}] {line}")
                     if self._cancel_requested:
-                        self._terminate_process_group(process, log_cb, label)
-                        raise RuntimeError("Operation cancelled by user.")
+                        raise TranscriptionCancelled()
 
             rc = process.wait()
             self._log(log_cb, f"=== {label} EXIT CODE === {rc}")
 
             if self._cancel_requested:
-                raise RuntimeError("Operation cancelled by user.")
+                raise TranscriptionCancelled()
 
             if rc != 0:
                 raise RuntimeError(
@@ -346,7 +355,13 @@ class Transcriber:
                     f"OUTPUT:\n" + "\n".join(output_lines[-300:])
                 )
         finally:
-            self._current_process = None
+            try:
+                if process.poll() is None:
+                    self._terminate_process_group(process, None, label)
+            finally:
+                self._current_process = None
+                if process.stdout is not None:
+                    process.stdout.close()
 
         return output_lines
 
@@ -368,5 +383,6 @@ class Transcriber:
                     os.killpg(process.pid, signal.SIGKILL)
                 else:
                     process.kill()
+                process.wait()
             except Exception as exc:
                 self._log(log_cb, _("Force kill failed: {error}").format(error=exc))
