@@ -2,6 +2,14 @@
 
 Transcriber-LP follows semantic versioning. The first tracked baseline starts at `0.1.0`.
 
+## 0.10.0 - 2026-12-29
+
+- Enable Metal by default on Apple Silicon. Retry a failed accelerated decode once on CPU.
+- Report conversion, model loading, decoding percentage and estimated time remaining for each file.
+- Pause and resume model transfers. Keep installed models until replacements pass checksum verification.
+- Check engine startup before activation and recover with the bundled engine if a downloaded engine cannot start.
+- Share dropdowns across the editor and media preview. Apply the active palette when a popup first opens.
+
 ## 0.9.1 - 2026-12-29
 
 - Keep queue selection, preview and single-file transcription in sync after removal, sorting and batch progress.

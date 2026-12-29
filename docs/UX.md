@@ -39,3 +39,9 @@ New downloads and updates share **Pause download** in model settings. The comman
 ## Engine selection
 
 Settings enables the bundled engine action only when a downloaded engine is active and the workspace is idle. Switching requires confirmation. Automatic startup recovery applies to the current job and is recorded in the log.
+
+## Release screenshots
+
+Capture the same populated workspace in both themes from the running version with isolated settings and synthetic media. Use the English UI at double pixel density. Set only the PNG text field `Version` to `APP_VERSION` when saving the window capture. Inspect both images for clipping, private data and metadata.
+
+Replace `docs/transcriber-lp-screenshot-light.png` and `docs/transcriber-lp-screenshot-night.png` with each version. Update the README badge, version, screenshot heading and alternative text together. Preserve theme selection and direct links. Run `python -m unittest discover -s tests -p test_release_screenshots.py` and check both images on GitHub after publication.

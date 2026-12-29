@@ -141,3 +141,7 @@ Then run the app on the target architecture and verify:
 - Switching from MP4 to audio released the video area. Transcribing synthetic speech with the Base model produced TXT, CSV, SRT and VTT files. Repeating an export preserved the original pair and used a common suffix for the new transcript and CSV.
 - The local build used a signed, self-extracting ARM64 executable without symlinks. Qt and Python libraries were stored under their loader names at the archive root. The packaged player initialized and the bundled FFmpeg and Whisper executables converted and transcribed the MP4 fixture.
 - This packaging variant extracts dependencies on launch and uses an ad hoc signature. The standard distribution build remains unchanged.
+
+## 0.10.0 verification on Apple Silicon
+
+All 123 tests passed locally with Python 3.9 and PySide6 6.8.3. On a synthetic one-minute speech sample the Base model produced identical text with and without Metal. Both the engine progress messages and segment timestamps advanced the file indicator. A local HTTP test resumed a paused transfer at byte 262144 and verified the assembled file. Tests with isolated engine directories covered rejected candidates, failed activation and recovery with the bundled engine.

@@ -1,20 +1,20 @@
 # Transcriber-LP
 
 [![CI](https://github.com/garibald75/Transcriber-LP/actions/workflows/ci.yml/badge.svg)](https://github.com/garibald75/Transcriber-LP/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.9.1-blue)
+![Version](https://img.shields.io/badge/version-0.10.0-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![AI Speech-to-Text](https://img.shields.io/badge/AI-speech--to--text-7c3aed)
 ![Local First](https://img.shields.io/badge/local--first-on--device%20inference-0f766e)
 
-Current version: `0.9.1`
+Current version: `0.10.0`
 
 An AI-powered, local-first macOS transcription app that turns audio and video into editable text using Whisper, an automatic speech recognition AI model. It runs on-device ML inference through `whisper.cpp`, with FFmpeg media processing and a native PySide6 desktop workflow.
 
-## Screenshots (0.9.1)
+## Screenshots (0.10.0)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/transcriber-lp-screenshot-night.png">
-  <img src="docs/transcriber-lp-screenshot-light.png" alt="Transcriber-LP 0.9.1 showing five recordings in the queue and the Harbor walk interview open for playback and editing">
+  <img src="docs/transcriber-lp-screenshot-light.png" alt="Transcriber-LP 0.10.0 showing five recordings in the queue and the Harbor walk interview in the editor">
 </picture>
 
 [Light theme](docs/transcriber-lp-screenshot-light.png) · [Dark theme](docs/transcriber-lp-screenshot-night.png)
@@ -24,7 +24,7 @@ An AI-powered, local-first macOS transcription app that turns audio and video in
 - AI speech-to-text pipeline based on Whisper automatic speech recognition, with local ML model execution and no hosted backend or user media upload.
 - Privacy-conscious AI pipeline: media extraction, transcription, model selection, and transcript review stay on the user's machine.
 - Native desktop UI with drag and drop, a unified transcription queue, unified Settings dropdowns, language controls, output format selection, media preview, quick transcript editing, theme switching, progress, cancellation, and help dialogs.
-- Local model management with checksum-gated downloads from the Settings dialog.
+- Resumable model downloads and updates with checksum verification.
 - Automated Python syntax checks and unit tests through GitHub Actions.
 - macOS packaging flow with target-specific third-party binary, model, and license provenance.
 
@@ -49,7 +49,8 @@ The repository intentionally does not commit runtime binaries, model weights, vi
 - right-click a queue item → `Rename...` (IT: `Rinomina...`) to give it a custom display name in the queue (cosmetic only — the file on disk and the transcription output naming are unaffected)
 - right-click a queue item → `File info` (IT: `Informazioni file`) for a details dialog with a built-in preview player (play/pause, ±10s skip, seek, and 1x–2x playback speed) independent from the main preview panel
 - translated status labels in the queue, with completed files available for review
-- queue progress shown as `X / Y` with a per-file status line, plus `Clear done` and `Reset queue` (confirmation required) queue controls, also available via right-click → `Reset queue`
+- queue progress with the active filename, decoding percentage and estimated time remaining for that file
+- Metal acceleration on Apple Silicon with one automatic CPU retry if the accelerated process fails
 - `Transcribe selected` transcribes only the file selected in the queue; `Transcribe queue` processes every not-yet-done file sequentially and skips files already completed
 - `Reset` button to start a new session: empties the queue and clears the media preview, transcript editor, and progress (saved outputs are untouched)
 - output formats: `txt`, `srt`, `vtt`
@@ -59,7 +60,7 @@ The repository intentionally does not commit runtime binaries, model weights, vi
 - `Current Model` selector with a first-run missing-model prompt and model downloads in Settings
 - automatic transcription-loop detection: flags runs of repeated segments (the Whisper decoder getting stuck on difficult audio) with exact timestamps, logged and shown in the completion dialog with a shortcut to Advanced settings
 - `Settings → Advanced transcription settings...`: configurable decoder-fallback thresholds (entropy, log-probability, no-speech) and the "don't carry text between segments" loop-prevention toggle, each with an inline "?" explanation
-- autonomous Whisper engine updates: checks for a newer `whisper.cpp` engine, asks for consent, then downloads and verifies it; bundled engine stays as an offline fallback
+- optional Whisper engine updates with checksum and startup checks, automatic fallback and manual selection of the bundled engine
 - checksum-verified model updates: checks whether an installed model has a newer published checksum and re-downloads it with your consent (catalog kept in sync with HuggingFace by CI)
 - `macOS security & permissions` help dialog that opens System Settings to allow the app/engine and grant file access
 - media preview player for reviewing the original source while correcting a transcript
