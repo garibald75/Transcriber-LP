@@ -2,6 +2,7 @@ import io
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from app.core import engine_manager as em
@@ -41,6 +42,17 @@ class SelectReleaseAssetTests(unittest.TestCase):
         self.assertEqual(info["version"], "v1.7.6")
         self.assertEqual(info["tarball_url"], "https://example/arm64.tgz")
         self.assertEqual(info["sha256"], "abc123")
+
+    def test_missing_release_does_not_report_current(self):
+        with patch.object(em, "fetch_latest_release", return_value=None):
+            with self.assertRaises(ValueError):
+                em.update_available()
+
+    def test_missing_digest_stops_before_download(self):
+        with patch.object(em.requests, "get") as get:
+            with self.assertRaises(ValueError):
+                em.download_and_install({"version": "v1", "tarball_url": "https://example.invalid"})
+            get.assert_not_called()
 
     def test_no_asset_for_arch(self):
         self.assertIsNone(em.select_release_asset(self._release(), self._manifest(), arch="x86_64"))

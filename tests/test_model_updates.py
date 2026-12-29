@@ -73,10 +73,22 @@ class CheckModelUpdatesTests(unittest.TestCase):
         mm.fetch_remote_catalog = lambda timeout=15: self._catalog("new")
         self.assertEqual(self.manager.check_model_updates(), [])
 
-    def test_no_remote_catalog_means_no_updates(self):
+    def test_legacy_record_is_checked_once(self):
+        self._install("ggml-medium.bin", recorded_sha256="")
+        filename = "ggml-medium.bin"
+        self.manager._record_checksum(filename, {"sha1": "legacy"})
+        mm.fetch_remote_catalog = lambda timeout=15: self._catalog("other")
+        self.assertEqual([m.key for m in self.manager.check_model_updates()], ["medium"])
+        digest = mm._sha256_file(Path(self._user.name) / filename)
+        self.assertEqual(self.manager._read_checksums()[filename]["sha256"], digest)
+        mm.fetch_remote_catalog = lambda timeout=15: self._catalog(digest)
+        self.assertEqual(self.manager.check_model_updates(), [])
+
+    def test_missing_catalog_is_not_a_successful_check(self):
         self._install("ggml-medium.bin", recorded_sha256="old")
         mm.fetch_remote_catalog = lambda timeout=15: {}
-        self.assertEqual(self.manager.check_model_updates(), [])
+        with self.assertRaises(ValueError):
+            self.manager.check_model_updates()
 
 
 if __name__ == "__main__":

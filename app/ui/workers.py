@@ -120,9 +120,9 @@ class EngineUpdateCheckWorker(BaseWorker):
         try:
             info = engine_manager.update_available()
         except Exception as exc:
-            # A failed update check must never disrupt the app; just log it.
             self.signals.log.emit(_("Engine update check skipped: {error}").format(error=exc))
-            info = None
+            self.signals.error.emit(_("Could not check for engine updates."))
+            return
         self.signals.finished.emit(info)
 
 
@@ -155,7 +155,8 @@ class ModelUpdateCheckWorker(BaseWorker):
             updates = self.manager.check_model_updates()
         except Exception as exc:
             self.signals.log.emit(_("Model update check skipped: {error}").format(error=exc))
-            updates = []
+            self.signals.error.emit(_("Could not check for model updates."))
+            return
         self.signals.finished.emit(updates)
 
 

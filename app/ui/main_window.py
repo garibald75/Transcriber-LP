@@ -2630,8 +2630,16 @@ class MainWindow(QMainWindow):
         self.current_mode = None
         self.sync_action_controls()
 
+    def _check_failed(self, kind: str, manual: bool, message: str) -> None:
+        if kind == "engine":
+            self._engine_check_worker = None
+        else:
+            self._model_check_worker = None
+        if manual:
+            QMessageBox.warning(self, _("Updates"), message)
+
     def check_engine_updates(self, manual: bool = False) -> None:
-        if self.current_worker is not None:
+        if self.current_worker is not None or self._engine_check_worker is not None:
             if manual:
                 QMessageBox.information(
                     self,
@@ -2645,6 +2653,7 @@ class MainWindow(QMainWindow):
         worker = EngineUpdateCheckWorker()
         worker.signals.log.connect(self.append_log)
         worker.signals.finished.connect(lambda info: self.on_engine_check_finished(info, manual))
+        worker.signals.error.connect(lambda message: self._check_failed("engine", manual, message))
         self._engine_check_worker = worker
         self.thread_pool.start(worker)
 
@@ -2756,7 +2765,7 @@ class MainWindow(QMainWindow):
         self.sync_action_controls()
 
     def check_model_updates(self, manual: bool = False) -> None:
-        if self.current_worker is not None:
+        if self.current_worker is not None or self._model_check_worker is not None:
             if manual:
                 QMessageBox.information(
                     self,
@@ -2770,6 +2779,7 @@ class MainWindow(QMainWindow):
         worker = ModelUpdateCheckWorker(self.model_manager)
         worker.signals.log.connect(self.append_log)
         worker.signals.finished.connect(lambda updates: self.on_model_check_finished(updates, manual))
+        worker.signals.error.connect(lambda message: self._check_failed("model", manual, message))
         self._model_check_worker = worker
         self.thread_pool.start(worker)
 

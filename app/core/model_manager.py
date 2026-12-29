@@ -106,14 +106,9 @@ def parse_manifest(data: dict) -> dict[str, ModelDefinition]:
 
 
 def fetch_remote_catalog(timeout: int = 15) -> dict[str, ModelDefinition]:
-    """Fetch the model manifest. Returns {} on any failure (never raises)."""
-    try:
-        resp = requests.get(MODELS_MANIFEST_URL, timeout=timeout)
-        if resp.status_code != 200:
-            return {}
-        return parse_manifest(resp.json())
-    except Exception:
-        return {}
+    response = requests.get(MODELS_MANIFEST_URL, timeout=timeout)
+    response.raise_for_status()
+    return parse_manifest(response.json())
 
 
 class ModelManager:
@@ -242,6 +237,7 @@ class ModelManager:
                 temp.unlink(missing_ok=True)
                 raise ValueError(_("Checksum mismatch for {filename}").format(filename=model.filename))
             verified["sha1"] = actual
+            verified["sha256"] = _sha256_file(temp)
         return verified
 
     def _checksums_marker(self) -> Path:
@@ -264,13 +260,10 @@ class ModelManager:
             pass
 
     def check_model_updates(self, timeout: int = 15) -> list[ModelDefinition]:
-        """Return manifest models whose installed copy is superseded by a newer
-        checksum. Cheap: compares the checksum recorded at download time against
-        the manifest, without re-hashing the (multi-GB) model files.
-        """
+        """Compare verified downloads, including legacy SHA-1 records."""
         remote = fetch_remote_catalog(timeout)
         if not remote:
-            return []
+            raise ValueError(_("Model catalog unavailable."))
         recorded = self._read_checksums()
         updates: list[ModelDefinition] = []
         for model in remote.values():
@@ -278,7 +271,11 @@ class ModelManager:
                 continue
             if not (self.user_models_dir / model.filename).exists():
                 continue
-            have = (recorded.get(model.filename) or {}).get("sha256", "").lower()
+            checksums = recorded.get(model.filename) or {}
+            have = checksums.get("sha256", "").lower()
+            if not have and checksums.get("sha1"):
+                have = _sha256_file(self.user_models_dir / model.filename)
+                self._record_checksum(model.filename, {**checksums, "sha256": have})
             if have and have != model.sha256.lower():
                 updates.append(model)
         return updates

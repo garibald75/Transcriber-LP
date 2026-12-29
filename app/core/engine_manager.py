@@ -155,8 +155,7 @@ def fetch_latest_release(timeout: int = _TIMEOUT) -> dict | None:
     """
     url = f"https://api.github.com/repos/{ENGINE_REPO}/releases?per_page=30"
     resp = requests.get(url, timeout=timeout, headers={"Accept": "application/vnd.github+json"})
-    if resp.status_code != 200:
-        return None
+    resp.raise_for_status()
     for release in resp.json():
         if not str(release.get("tag_name", "")).startswith(ENGINE_TAG_PREFIX):
             continue
@@ -164,7 +163,9 @@ def fetch_latest_release(timeout: int = _TIMEOUT) -> dict | None:
         manifest_asset = assets.get("manifest.json")
         if manifest_asset is None:
             continue
-        manifest = requests.get(manifest_asset["browser_download_url"], timeout=timeout).json()
+        response = requests.get(manifest_asset["browser_download_url"], timeout=timeout)
+        response.raise_for_status()
+        manifest = response.json()
         resolved = select_release_asset(release, manifest)
         if resolved and resolved.get("tarball_url"):
             return resolved
@@ -174,8 +175,8 @@ def fetch_latest_release(timeout: int = _TIMEOUT) -> dict | None:
 def update_available(timeout: int = _TIMEOUT) -> dict | None:
     """Return release info if a newer engine is available for this arch, else None."""
     info = fetch_latest_release(timeout=timeout)
-    if not info or not info.get("tarball_url"):
-        return None
+    if not info or not info.get("tarball_url") or not info.get("sha256"):
+        raise ValueError(_("No compatible engine release available."))
     if parse_version(info["version"]) > parse_version(installed_engine_version()):
         return info
     return None
@@ -235,6 +236,8 @@ def download_and_install(info: dict, progress_cb=None, timeout: int = _TIMEOUT) 
     url = info["tarball_url"]
     expected = str(info.get("sha256") or "").lower()
 
+    if not expected:
+        raise ValueError(_("No compatible engine release available."))
     tmp_dir = Path(tempfile.mkdtemp(prefix="tlp-engine-"))
     try:
         tar_path = tmp_dir / "engine.tar.gz"
@@ -251,14 +254,13 @@ def download_and_install(info: dict, progress_cb=None, timeout: int = _TIMEOUT) 
                     if progress_cb:
                         progress_cb(done, total)
 
-        if expected:
-            actual = _sha256_file(tar_path).lower()
-            if actual != expected:
-                raise ValueError(
-                    _("Engine checksum mismatch: expected {expected}, got {actual}").format(
-                        expected=expected, actual=actual
-                    )
+        actual = _sha256_file(tar_path).lower()
+        if actual != expected:
+            raise ValueError(
+                _("Engine checksum mismatch: expected {expected}, got {actual}").format(
+                    expected=expected, actual=actual
                 )
+            )
 
         extract_dir = tmp_dir / "extract"
         extract_dir.mkdir()
