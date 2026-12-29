@@ -413,7 +413,6 @@ IT_TRANSLATIONS: dict[str, str] = {
     "Checking for Whisper engine updates...": "Verifica degli aggiornamenti del motore Whisper...",
     "Whisper engine is up to date ({version}).": "Il motore Whisper è aggiornato ({version}).",
     "Whisper engine": "Motore Whisper",
-    "You already have the latest engine ({version}).": "Hai già il motore più recente ({version}).",
     "Whisper engine update available: {version}": "Aggiornamento del motore Whisper disponibile: {version}",
     "Engine update available, but skipped because the app is busy.": (
         "Aggiornamento del motore disponibile, ma saltato perché l'app è occupata."
@@ -440,8 +439,6 @@ IT_TRANSLATIONS: dict[str, str] = {
     "Engine update check skipped: {error}": "Verifica aggiornamenti del motore saltata: {error}",
     # --- Model updates --------------------------------------------------------
     "Checking for model updates...": "Verifica degli aggiornamenti dei modelli...",
-    "Models are up to date.": "I modelli sono aggiornati.",
-    "Models": "Modelli",
     "Your installed models are up to date.": "I modelli installati sono aggiornati.",
     "Model update available: {names}": "Aggiornamento dei modelli disponibile: {names}",
     "Model update available, but skipped because the app is busy.": (

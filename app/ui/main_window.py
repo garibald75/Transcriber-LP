@@ -2279,23 +2279,21 @@ class MainWindow(QMainWindow):
         self._engine_check_worker = worker
         self.thread_pool.start(worker)
 
+    def _report_up_to_date(self, message: str, manual: bool) -> None:
+        self.append_log(message)
+        if manual and self.current_worker is None:
+            self.progress_label.setText(message)
+
     def on_engine_check_finished(self, info, manual: bool) -> None:
         self.engine_update_prompted = True
         self._engine_check_worker = None
         if not info:
-            self.append_log(
+            self._report_up_to_date(
                 _("Whisper engine is up to date ({version}).").format(
                     version=engine_manager.installed_engine_version()
-                )
+                ),
+                manual,
             )
-            if manual:
-                QMessageBox.information(
-                    self,
-                    _("Whisper engine"),
-                    _("You already have the latest engine ({version}).").format(
-                        version=engine_manager.installed_engine_version()
-                    ),
-                )
             return
         self.append_log(_("Whisper engine update available: {version}").format(version=info.get('version')))
         if self.current_worker is not None:
@@ -2409,9 +2407,7 @@ class MainWindow(QMainWindow):
         self.model_update_prompted = True
         self._model_check_worker = None
         if not updates:
-            self.append_log(_("Models are up to date."))
-            if manual:
-                QMessageBox.information(self, _("Models"), _("Your installed models are up to date."))
+            self._report_up_to_date(_("Your installed models are up to date."), manual)
             return
         self.append_log(
             _("Model update available: {names}").format(names=", ".join(m.label for m in updates))

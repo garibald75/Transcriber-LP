@@ -14,6 +14,7 @@
 ## Behavior
 
 - The toolbar adds files, opens the output folder and resets the workspace. Use Cmd+O and Cmd+S on macOS, Ctrl+O and Ctrl+S elsewhere.
+- When a manual check finds the models or Whisper engine up to date, show the result in the existing footer without moving focus. Automatic checks and results that arrive during another task go only to the log.
 - Keep the selected source after sorting or removing other files. Emptying the queue clears playback and disables transcription.
 - Display the translated state on each row. Changing the theme preserves selection and refreshes the status colors.
 - Reserve a video surface only for video. The editor uses the remaining height. Dropdowns use the current palette from their first opening, including playback speed in the file preview. The log starts closed.

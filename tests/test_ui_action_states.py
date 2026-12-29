@@ -221,6 +221,37 @@ class UiActionStateTests(unittest.TestCase):
             self.assertIsNone(w.current_worker)
             self.assertEqual(w.model_download_status_label.text(), "Download paused")
 
+    def test_manual_update_checks_report_in_footer_without_dialogs(self):
+        w = self.window
+        with patch.object(QMessageBox, "information") as dialog, patch(
+            "app.ui.main_window.engine_manager.installed_engine_version", return_value="v1.2.3"
+        ):
+            for language, theme, models, engine in (
+                ("en", "light", "Your installed models are up to date.", "Whisper engine is up to date (v1.2.3)."),
+                ("it", "dark", "I modelli installati sono aggiornati.", "Il motore Whisper è aggiornato (v1.2.3)."),
+            ):
+                set_language(language)
+                w.set_theme(theme, persist=False)
+                w.on_model_check_finished([], manual=True)
+                self.assertEqual(w.progress_label.text(), models)
+                w.on_engine_check_finished(None, manual=True)
+                self.assertEqual(w.progress_label.text(), engine)
+                dialog.assert_not_called()
+
+    def test_background_or_late_update_checks_preserve_task_status(self):
+        w = self.window
+        with patch.object(QMessageBox, "information") as dialog:
+            for manual in (False, True):
+                w.current_worker = Mock() if manual else None
+                w.progress_label.setText("Transcribing")
+                w.log.clear()
+                w.on_model_check_finished([], manual=manual)
+                w.on_engine_check_finished(None, manual=manual)
+                self.assertEqual(w.progress_label.text(), "Transcribing")
+                self.assertIn("Your installed models are up to date.", w.log.toPlainText())
+                self.assertIn("Whisper engine is up to date", w.log.toPlainText())
+                dialog.assert_not_called()
+
     def test_model_update_accepts_large_byte_counts(self):
         from app.ui.workers import WorkerSignals
 
