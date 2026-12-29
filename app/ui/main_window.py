@@ -972,7 +972,7 @@ class MainWindow(QMainWindow):
         header.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionsClickable(True)
         header.sectionClicked.connect(self.on_queue_header_clicked)
-        self.batch_list.itemSelectionChanged.connect(self.on_batch_selection_changed)
+        self.batch_list.currentCellChanged.connect(self.on_batch_selection_changed)
         self.batch_list.itemDoubleClicked.connect(lambda _item: self.retrieve_batch_output())
         self.batch_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.batch_list.customContextMenuRequested.connect(self.show_queue_context_menu)
@@ -1350,11 +1350,7 @@ class MainWindow(QMainWindow):
         self.batch_list.blockSignals(True)
         self.batch_list.setCurrentCell(row, 0)
         self.batch_list.blockSignals(False)
-        path = Path(self.batch_items[row]["path"])
-        self.selected_file = path
-        if path.exists():
-            self.load_media(path)
-        self.sync_action_controls()
+        self.on_batch_selection_changed()
 
     def browse_file(self) -> None:
         file_paths, _selected_filter = QFileDialog.getOpenFileNames(
@@ -1539,15 +1535,7 @@ class MainWindow(QMainWindow):
             self.append_log(_("Workspace reset cancelled."))
             return
 
-        self.media_player.stop()
-        self.media_player.setSource(QUrl())
-        self.media_loaded = False
-        self.media_slider.setRange(0, 0)
-        self.media_slider.setValue(0)
-        self.position_label.setText("00:00")
-        self.duration_label.setText("00:00")
-        self.play_pause_btn.setText(_("Play"))
-        self.play_pause_btn.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaPlay))
+        self._clear_media()
 
         self.batch_items.clear()
         self.queue_sort = None
@@ -1615,11 +1603,14 @@ class MainWindow(QMainWindow):
             self.batch_list.setItem(row, 3, status_cell)
 
         if self.batch_items:
-            self.batch_list.setCurrentCell(
-                max(0, min(current_row, len(self.batch_items) - 1)), 0
+            fallback = max(0, min(current_row, len(self.batch_items) - 1))
+            selected = next(
+                (i for i, item in enumerate(self.batch_items) if item["path"] == self.selected_file),
+                fallback,
             )
+            self.batch_list.setCurrentCell(selected, 0)
         self.batch_list.blockSignals(False)
-        self.sync_action_controls()
+        self.on_batch_selection_changed()
 
     def _queue_cell(self, text: str, color: QColor, tooltip: str) -> QTableWidgetItem:
         cell = QTableWidgetItem(text)
@@ -1705,11 +1696,13 @@ class MainWindow(QMainWindow):
 
     def on_batch_selection_changed(self) -> None:
         row = self.batch_list.currentRow()
-        if 0 <= row < len(self.batch_items):
-            path = Path(self.batch_items[row]["path"])
+        path = Path(self.batch_items[row]["path"]) if 0 <= row < len(self.batch_items) else None
+        if path != self.selected_file:
             self.selected_file = path
-            if path.exists():
+            if path is not None and path.is_file():
                 self.load_media(path)
+            else:
+                self._clear_media()
         self.sync_action_controls()
 
     def sync_batch_controls(self) -> None:
@@ -1724,7 +1717,6 @@ class MainWindow(QMainWindow):
         selected_output = self.batch_items[row].get("output") if has_selection else None
         is_busy = self.current_worker is not None
         is_transcribing = is_busy and self.current_mode in {"single", "batch"}
-        has_file = self.selected_file is not None
         has_model = self.current_model_key() is not None
         has_transcript = self.current_transcript_path is not None
         media_can_stop = (
@@ -1739,7 +1731,7 @@ class MainWindow(QMainWindow):
             if has_selection
             else _("Start the transcription process for the selected file.")
         )
-        self.transcribe_btn.setEnabled(has_file and has_model and not is_busy)
+        self.transcribe_btn.setEnabled(has_selection and has_model and not is_busy)
         self.stop_btn.setEnabled(is_transcribing)
         self.open_output_btn.setEnabled(not is_busy)
         self.open_transcript_btn.setEnabled(not is_busy)
@@ -2353,7 +2345,8 @@ class MainWindow(QMainWindow):
             scroll_bar.setValue(scroll_bar.maximum())
 
     def start_transcription(self) -> None:
-        if not self.selected_file:
+        row = self.batch_list.currentRow()
+        if not 0 <= row < len(self.batch_items):
             QMessageBox.warning(self, _("Missing file"), _("Pick a file first."))
             return
 
@@ -2374,17 +2367,15 @@ class MainWindow(QMainWindow):
 
         self.progress_label.setText(_("Preparing transcription..."))
 
-        # Make sure the file is represented in the queue and mark it running, so it
-        # stays visible and gets a ✓ when finished instead of disappearing.
-        self.current_single_index = self._ensure_queue_index(self.selected_file)
-        item = self.batch_items[self.current_single_index]
+        self.current_single_index = row
+        item = self.batch_items[row]
         item["status"] = "running"
         item["error"] = None
         self.refresh_batch_list()
         self._select_queue_row(self.current_single_index)
 
         opts = TranscriptionOptions(
-            input_file=self.selected_file,
+            input_file=Path(item["path"]),
             model_file=model_file,
             language=self.source_language_combo.currentData() or "auto",
             output_format=self.output_combo.currentText(),
@@ -2405,16 +2396,6 @@ class MainWindow(QMainWindow):
         self.current_mode = "single"
         self.sync_action_controls()
         self.thread_pool.start(worker)
-
-    def _ensure_queue_index(self, path: Path) -> int:
-        target = str(path)
-        for index, item in enumerate(self.batch_items):
-            if str(item["path"]) == target:
-                return index
-        self.batch_items.append(
-            {"path": Path(path), "status": "queued", "output": None, "error": None, "display_name": None, "duration_s": None}
-        )
-        return len(self.batch_items) - 1
 
     def on_transcription_finished(self, result) -> None:
         output_path, loop_warnings = result
@@ -2551,6 +2532,17 @@ class MainWindow(QMainWindow):
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
         elif advanced_btn is not None and clicked is advanced_btn:
             self.show_advanced_settings()
+
+    def _clear_media(self) -> None:
+        self.media_player.stop()
+        self.media_player.setSource(QUrl())
+        self.media_loaded = False
+        self.media_slider.setRange(0, 0)
+        self.media_slider.setValue(0)
+        self.position_label.setText("00:00")
+        self.duration_label.setText("00:00")
+        self.play_pause_btn.setText(_("Play"))
+        self.play_pause_btn.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaPlay))
 
     def load_media(self, path: Path) -> None:
         self.media_player.stop()

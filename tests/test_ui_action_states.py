@@ -40,7 +40,7 @@ class UiActionStateTests(unittest.TestCase):
     def test_transcribe_requires_file_and_model(self):
         self.assertFalse(self.window.transcribe_btn.isEnabled())
 
-        self.window.selected_file = Path("/tmp/source.mp4")
+        self._load_queue(1)
         self.window.sync_action_controls()
         self.assertFalse(self.window.transcribe_btn.isEnabled())
 
@@ -59,7 +59,7 @@ class UiActionStateTests(unittest.TestCase):
         self.assertFalse(self.window.media_slider.isEnabled())
 
     def test_main_stop_only_enables_for_transcription_workers(self):
-        self.window.selected_file = Path("/tmp/source.mp4")
+        self._load_queue(1)
         self.window.model_combo.addItem("Medium", "medium")
         self.window.current_worker = object()
 
@@ -98,7 +98,7 @@ class UiActionStateTests(unittest.TestCase):
 
     def _load_queue(self, count):
         self.window.batch_items = [
-            {"path": Path(f"/tmp/file{i}.mp4"), "status": "queued", "output": None, "error": None}
+            {"path": Path(f"file{i}.mp4"), "duration_s": 1, "status": "queued", "output": None, "error": None}
             for i in range(count)
         ]
         self.window.refresh_batch_list()
@@ -115,6 +115,27 @@ class UiActionStateTests(unittest.TestCase):
         self.window._confirm_reset_queue = lambda: True
         self.window.clear_batch_queue()
         self.assertEqual(self.window.transcribe_btn.text(), "Transcribe")
+
+    def test_removing_selection_switches_source_and_clearing_disables_start(self):
+        self._load_queue(2)
+        self.window.model_combo.addItem("Medium", "medium")
+        self.window._select_queue_row(0)
+        self.window.remove_selected_batch_item()
+        self.assertEqual(self.window.selected_file, Path("file1.mp4"))
+        self.assertTrue(self.window.transcribe_btn.isEnabled())
+        self.window._confirm_reset_queue = lambda: True
+        self.window.clear_batch_queue()
+        self.assertIsNone(self.window.selected_file)
+        self.assertFalse(self.window.transcribe_btn.isEnabled())
+        self.assertFalse(self.window.media_loaded)
+
+    def test_clear_done_keeps_surviving_selection(self):
+        self._load_queue(3)
+        self.window._select_queue_row(1)
+        self.window.batch_items[0]["status"] = "done"
+        self.window.clear_done_items()
+        self.assertEqual(self.window.batch_list.currentRow(), 0)
+        self.assertEqual(self.window.selected_file, Path("file1.mp4"))
 
     def test_queue_reorder_moves_items_and_selection(self):
         self._load_queue(3)

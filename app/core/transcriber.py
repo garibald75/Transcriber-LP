@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import os
 import re
+import shutil
 import signal
 import subprocess
 import tempfile
@@ -79,9 +80,27 @@ class Transcriber:
         self._validate_file(input_file, _("Input file"))
         self._validate_file(Path(options.model_file), _("Model file"))
 
-        wav_path, out_dir, out_base = self._prepare_paths(input_file, options)
+        out_dir = Path(options.output_dir) if options.output_dir else outputs_dir()
+        out_dir.mkdir(parents=True, exist_ok=True)
+        stem = options.output_name or input_file.stem
+        with tempfile.TemporaryDirectory(dir=temp_dir()) as work:
+            base = Path(work) / "result"
+            self._decode(options, Path(work) / "audio.wav", base, log_cb)
+            extensions = [options.output_format]
+            if options.save_timestamps:
+                extensions.append("csv")
+            output_file = self._publish(base, out_dir / stem, extensions)
+        if options.save_timestamps:
+            if options.output_format == "txt":
+                self._log(log_cb, _("Timestamped text saved: {path}").format(path=output_file))
+            self._log(log_cb, _("Timestamp sidecar saved: {path}").format(path=output_file.with_suffix(".csv")))
+        self._log(log_cb, f"=== TRANSCRIBER END OK === {output_file}")
+        return output_file
+
+    def _decode(self, options: TranscriptionOptions, wav_path: Path, out_base: Path, log_cb) -> None:
+        input_file = Path(options.input_file)
         self._log(log_cb, "=== TRANSCRIBER START ===")
-        self._log_debug(log_cb, input_file, options, wav_path, out_dir, out_base)
+        self._log_debug(log_cb, input_file, options, wav_path, out_base.parent, out_base)
 
         self._run(
             "FFMPEG",
@@ -115,8 +134,6 @@ class Transcriber:
             self._verify_output_file(timestamp_file)
             if options.output_format == "txt":
                 self._write_timestamped_text_file(timestamp_file, output_file)
-                self._log(log_cb, _("Timestamped text saved: {path}").format(path=output_file))
-            self._log(log_cb, _("Timestamp sidecar saved: {path}").format(path=timestamp_file))
 
         loop_warnings = self.detect_repetition_loops(whisper_lines)
         self.last_loop_warnings = loop_warnings
@@ -131,8 +148,25 @@ class Transcriber:
                 # in the log above.
                 self._append_loop_warnings(output_file, loop_warnings)
 
-        self._log(log_cb, f"=== TRANSCRIBER END OK === {output_file}")
-        return output_file
+    @classmethod
+    def _publish(cls, base: Path, destination: Path, extensions: list[str]) -> Path:
+        attempt = 0
+        while True:
+            candidate = destination if not attempt else Path(f"{destination}_{attempt:02d}")
+            created = []
+            try:
+                for extension in extensions:
+                    target = cls._output_file(candidate, extension)
+                    with cls._output_file(base, extension).open("rb") as source, target.open("xb") as output:
+                        created.append(target)
+                        shutil.copyfileobj(source, output)
+                return created[0]
+            except OSError as exc:
+                for path in created:
+                    path.unlink(missing_ok=True)
+                if not isinstance(exc, FileExistsError):
+                    raise
+                attempt += 1
 
     @staticmethod
     def detect_repetition_loops(lines: list[str]) -> list[str]:
@@ -193,15 +227,6 @@ class Transcriber:
     def _validate_file(self, path: Path, label: str) -> None:
         if not path.exists():
             raise FileNotFoundError(_("{label} not found: {path}").format(label=label, path=path))
-
-    def _prepare_paths(self, input_file: Path, options: TranscriptionOptions) -> tuple[Path, Path, Path]:
-        tmp = temp_dir()
-        out_dir = Path(options.output_dir) if options.output_dir else outputs_dir()
-        out_dir.mkdir(parents=True, exist_ok=True)
-        stem = options.output_name or input_file.stem
-        wav_path = tmp / f"{stem}_{next(tempfile._get_candidate_names())}.wav"
-        out_base = out_dir / stem
-        return wav_path, out_dir, out_base
 
     @staticmethod
     def _build_environment(lib_dir: Path | None = None) -> dict[str, str]:

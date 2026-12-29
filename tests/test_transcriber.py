@@ -2,7 +2,9 @@ import unittest
 from tempfile import TemporaryDirectory
 from pathlib import Path
 
-from app.core.transcriber import Transcriber
+from unittest.mock import patch
+
+from app.core.transcriber import Transcriber, TranscriptionOptions
 from app.i18n import current_language, set_language
 
 
@@ -68,6 +70,62 @@ class TranscriberOutputPathTests(unittest.TestCase):
             Transcriber._write_timestamped_text_file(timestamp_file, output_file)
 
             self.assertEqual(output_file.read_text(encoding="utf-8"), "[00:00:01.000 - 00:00:02.500] Hello.\n")
+
+
+class OutputProtectionTests(unittest.TestCase):
+    def simulate(self, root, name, timestamps=False, fail=False):
+        transcriber = object.__new__(Transcriber)
+        transcriber.ffmpeg_path = Path("ffmpeg")
+        transcriber.whisper_path = Path("whisper-cli")
+        source = root / "input.mp4"
+        source.touch()
+        options = TranscriptionOptions(source, source, "auto", "txt", output_dir=str(root),
+                                       output_name=name, save_timestamps=timestamps)
+
+        def run(label, command, *args, **kwargs):
+            if label == "FFMPEG":
+                Path(command[-1]).touch()
+            else:
+                base = command[command.index("-of") + 1]
+                Path(base + ".txt").write_text("new")
+                if fail:
+                    raise RuntimeError("interrupted")
+                if timestamps:
+                    Path(base + ".csv").write_text("start,end,text\n0,1000,new\n")
+            return []
+
+        with patch("app.core.transcriber.temp_dir", return_value=root), patch.object(transcriber, "_run", run):
+            return transcriber.transcribe(options)
+
+    def test_existing_transcript_and_repeated_names(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            original = root / "clip_01.txt"
+            original.write_text("original")
+            a = self.simulate(root, "clip_01")
+            b = self.simulate(root, "clip_01")
+            self.assertEqual(original.read_text(), "original")
+            self.assertNotEqual(a, b)
+            self.assertEqual(a.read_text(), "new")
+            self.assertEqual(b.read_text(), "new")
+
+    def test_existing_sidecar_moves_both_outputs(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            original = root / "clip.v2.csv"
+            original.write_text("original")
+            output = self.simulate(root, "clip.v2", True)
+            self.assertEqual(original.read_text(), "original")
+            self.assertTrue(output.with_suffix(".csv").exists())
+            self.assertFalse((root / "clip.v2.txt").exists())
+            self.assertFalse(list(root.glob("*.wav")))
+
+    def test_failure_leaves_no_partial_files(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with self.assertRaises(RuntimeError):
+                self.simulate(root, "clip", fail=True)
+            self.assertEqual([p.name for p in root.iterdir()], ["input.mp4"])
 
 
 class RepetitionLoopDetectionTests(unittest.TestCase):
