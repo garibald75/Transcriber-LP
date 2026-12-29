@@ -20,7 +20,7 @@ For a packaged build, open `dist/Transcriber-LP.app`.
 
 ## Transcribe a File
 
-1. Drag one or more audio/video files anywhere onto the left panel, or click `Add or Drop files here` to pick several at once. While you drag files over the panel, a highlighted overlay fades in to show the drop target. Every file joins the **Queue** and stays there. Files dropped together are added oldest-to-newest by file date.
+1. Drag one or more audio/video files anywhere onto the left panel, or click `Add files` to pick several at once. While you drag files over the panel, a highlighted overlay fades in to show the drop target. Every file joins the **Queue** and stays there. Files dropped together are added oldest-to-newest by file date.
 2. Choose the output format: `txt`, `srt`, or `vtt`.
 3. Select a model from the model list.
 4. Leave source language on `Auto-detect`, or choose a known language.
@@ -35,25 +35,19 @@ Use `Stop` to cancel a running transcription. Use `Reset` to start a new session
 
 ## The Queue
 
-Single-file and batch transcription share one **Queue**. Drag and drop (anywhere on the left panel) and the `Add or Drop files here` picker both add files to it, and files **stay in the queue after transcribing** instead of disappearing.
+Single-file and batch transcription share one **Queue**. Drag and drop (anywhere on the left panel) and the `Add files` picker both add files to it, and files **stay in the queue after transcribing** instead of disappearing.
 
 When several files are dragged in at once, they are added in chronological order by file date (oldest first).
 
-The queue is a table with four columns: **File**, **Duration**, **Date**, and **Status**. Duration is read in the background (via `ffprobe`) and fills in shortly after a file is added. Click any column header to sort the whole queue by that column (click again to reverse the order). You can also reorder the queue manually: drag a row to a new position, use the up/down arrow buttons next to `Remove`, or right-click a row and choose **Sposta su** / **Sposta giù**. Manual reordering replaces any active column sort. Both sorting and reordering are disabled while a transcription is running. Each row's **File** cell shows a status glyph next to the file name:
+The queue is a table with four columns: **File**, **Duration**, **Date**, and **Status**. Duration is read in the background (via `ffprobe`) and fills in shortly after a file is added. Click any column header to sort the whole queue by that column (click again to reverse the order). You can also reorder the queue manually: drag a row to a new position, use the up/down arrow buttons next to `Remove`, or right-click a row and choose **Sposta su** / **Sposta giù**. Manual reordering replaces any active column sort. Both sorting and reordering are disabled while a transcription is running. The Status column identifies queued, running, completed, failed and cancelled files. Hover over the file name for the source path and any output name.
 
-- `○` queued
-- `▶` transcribing
-- `✓` done (the row also shows the generated output file name)
-- `✗` failed
-- `⊘` cancelled
-
-`Transcribe queue` asks for one output folder, then processes every file that is **not already done** in sequence with the current model, language, translation, and output format settings. Files that already show `✓` are skipped, so re-running the queue does not redo finished work. The progress bar shows `X / Y` and the status line names the file currently being transcribed and how many are done.
+`Transcribe queue` asks for one output folder, then processes every file that is **not already done** in sequence with the current model, language, translation, and output format settings. Completed files are skipped, so re-running the queue does not redo finished work. The progress bar shows `X / Y` and the status line names the file currently being transcribed and how many are done.
 
 Queue controls:
 
-- **Remove** — remove the selected file from the queue.
+- **Remove** (minus icon) — remove the selected file from the queue.
 - **Move up / Move down** (arrow icons) — move the selected file one position up or down; you can also drag rows to reorder.
-- **Clear done** (✓ icon, bottom-right) — remove all completed (`✓`) files from the queue.
+- **Clear done** removes completed files from the queue.
 - **Reset queue** (trash icon, bottom-right; also right-click → **Reset queue**) — empty the queue, after a confirmation prompt.
 - **Retrieve output** — select a completed item (or double-click it) to load its source media in the preview player and open the generated transcript in the editor.
 
@@ -64,7 +58,7 @@ Right-click a row for more options:
 
 Hovering a row also shows its full path as a tooltip.
 
-If multiple queued files share the same base filename, queue output names include a numeric suffix to avoid overwriting earlier files.
+If the transcript or its CSV already exists, both new files receive a matching numeric suffix. This also applies to single-file jobs.
 
 ## Timestamp Export
 
@@ -76,7 +70,7 @@ The option also saves a `.csv` sidecar next to the main transcript using the sam
 
 When a media file is selected, the right side of the app loads it in the media preview player. Use `Play`, `Stop`, and the seek slider to review the source audio or video while checking the generated text.
 
-When a single-file transcription completes, the generated `txt`, `srt`, or `vtt` file opens automatically in the transcript editor. During a queue run, finished items do **not** auto-open (so they never interrupt text you're already reviewing or editing) — use **Retrieve output** or double-click the row once you want to see a particular result. Correct the text directly and click `Save changes`; confirm the overwrite dialog to write the edits back to the same file.
+When a single-file transcription completes, the generated `txt`, `srt`, or `vtt` file opens automatically in the transcript editor. During a queue run, finished items do **not** auto-open (so they never interrupt text you're already reviewing or editing) — use **Retrieve output** or double-click the row once you want to see a particular result. Correct the text directly and click `Save changes`; confirm the overwrite dialog to write the edits back to the same file. An asterisk marks unsaved edits. When changing documents or closing the app, choose Save, Discard or Cancel.
 
 Use `Open transcript` to load an existing transcript manually.
 
@@ -149,9 +143,7 @@ Transcriber-LP starts with the light theme by default.
 
 Use `View > Theme > Light` or `View > Theme > Dark` to switch the interface while the app is running. The selected theme is saved in user settings and restored on the next launch.
 
-Dropdown menus highlight the option under the mouse. The `Add or Drop files here` control is intentionally styled as a primary file-picking button so it is distinguishable from status text and input fields, and the whole left panel doubles as a drop target.
-
-The log panel includes an `Auto-scroll` checkbox in the log header. When enabled, new log output keeps the panel pinned to the latest line. When disabled, the current scroll position is preserved so older output can be read while work continues. The checkbox uses a visible `x` marker when selected.
+Use Add files in the toolbar or drop media onto the left pane. The player expands when the media contains video. Open Log in the bottom bar to view technical details and toggle Auto-scroll.
 
 ## Models
 
@@ -162,7 +154,7 @@ The app looks for models in this order:
 
 Use `Settings > Model downloads...` to download supported `whisper.cpp` models into the user models directory. The Settings dialog also shows installed or bundled models.
 
-The main panel shows only `Current Model`. If no model is installed, the app prompts you to download the Base model or open Settings to choose another model. The selector also shows `click here to download a model`; clicking it opens Settings. Downloads are saved outside the app bundle and accepted only after checksum verification.
+The main panel shows only `Current Model`. If no model is installed, the app prompts you to download the Base model or open Settings to choose another model. The selector also shows `No model installed`; clicking it opens Settings. Downloads are saved outside the app bundle and accepted only after checksum verification.
 
 Only models with a checksum are enabled for in-app download. Models without a checksum must be installed manually after their provenance is verified.
 

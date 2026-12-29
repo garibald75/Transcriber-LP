@@ -40,7 +40,6 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
     QStyle,
-    QStyleOptionButton,
     QStyledItemDelegate,
     QStyleOptionViewItem,
 )
@@ -55,6 +54,7 @@ from app.core.model_manager import DEFAULT_DOWNLOAD_MODEL_KEY, MODEL_DEFS, Model
 from app.core.notices import THIRD_PARTY_NOTICE_TEXT
 from app.core.paths import outputs_dir
 from app.core.transcriber import TranscriptionOptions
+from app.ui.design import DESIGN_TOKENS, THEME_PALETTES, icon, stylesheet
 from app.ui.widgets import DropArea, file_date
 from app.core import engine_manager
 from app.i18n import (
@@ -81,163 +81,10 @@ from app.ui.workers import (
 from app.version import APP_VERSION
 
 
-THEME_PALETTES = {
-    "light": {
-        "app_bg": "#f4f7fb",
-        "root_text": "#172635",
-        "menu_bg": "#f4f7fb",
-        "menu_text": "#243545",
-        "menu_hover": "#e3edf5",
-        "menu_panel": "#ffffff",
-        "menu_border": "#d2dde7",
-        "title": "#102131",
-        "muted": "#647789",
-        "label": "#263949",
-        "status_text": "#526678",
-        "status_bg": "#ffffff",
-        "status_border": "#d7e1ea",
-        "section_title": "#142536",
-        "drop_text": "#0d5d67",
-        "drop_bg": "#edf8fb",
-        "drop_border": "#86b7c5",
-        "drop_hover_bg": "#e1f5f6",
-        "drop_hover_border": "#0aa37f",
-        "group_text": "#142536",
-        "group_bg": "#ffffff",
-        "group_border": "#d8e2eb",
-        "group_title_bg": "#f4f7fb",
-        "field_label": "#627486",
-        "button_text": "#203140",
-        "button_bg": "#edf3f8",
-        "button_border": "#cddbe5",
-        "button_hover_bg": "#e3edf5",
-        "button_hover_border": "#b8cbd8",
-        "button_pressed_bg": "#d9e7ef",
-        "button_disabled_text": "#98a7b4",
-        "button_disabled_bg": "#edf1f4",
-        "button_disabled_border": "#dbe3ea",
-        "primary_text": "#06251e",
-        "primary_bg": "#1cc79a",
-        "primary_border": "#18b58c",
-        "primary_hover_bg": "#27d9aa",
-        "danger_text": "#fff7f8",
-        "danger_bg": "#c83d55",
-        "danger_border": "#b9344b",
-        "danger_hover_bg": "#d84f66",
-        "secondary_bg": "#f7fafc",
-        "secondary_border": "#cddbe5",
-        "input_text": "#142536",
-        "input_bg": "#ffffff",
-        "input_border": "#ccd9e4",
-        "input_hover_border": "#8fb0c4",
-        "input_hover_bg": "#fbfdff",
-        "arrow": "#0aa37f",
-        "list_text": "#263949",
-        "list_bg": "#ffffff",
-        "list_border": "#d7e1ea",
-        "list_hover_bg": "#c8eadf",
-        "list_hover_text": "#102131",
-        "selection_bg": "#d9f4ec",
-        "selection_text": "#102131",
-        "progress_bg": "#e2eaf1",
-        "progress_chunk": "#1cc79a",
-        "splitter": "#d5e0e9",
-        "scrollbar": "#c4d2dd",
-    },
-    "dark": {
-        "app_bg": "#0d151f",
-        "root_text": "#e8f1f8",
-        "menu_bg": "#0d151f",
-        "menu_text": "#d9e8f1",
-        "menu_hover": "#1b2a37",
-        "menu_panel": "#121d27",
-        "menu_border": "#253847",
-        "title": "#f6fbff",
-        "muted": "#89a2b2",
-        "label": "#dce9f1",
-        "status_text": "#93aabb",
-        "status_bg": "#111c26",
-        "status_border": "#223240",
-        "section_title": "#f6fbff",
-        "drop_text": "#dffaf5",
-        "drop_bg": "#101c27",
-        "drop_border": "#3a6070",
-        "drop_hover_bg": "#122535",
-        "drop_hover_border": "#64f0cf",
-        "group_text": "#f2f7fb",
-        "group_bg": "#111c26",
-        "group_border": "#223443",
-        "group_title_bg": "#0d151f",
-        "field_label": "#91a7b6",
-        "button_text": "#e8f1f8",
-        "button_bg": "#182737",
-        "button_border": "#314758",
-        "button_hover_bg": "#213547",
-        "button_hover_border": "#45667a",
-        "button_pressed_bg": "#10202d",
-        "button_disabled_text": "#647987",
-        "button_disabled_bg": "#111922",
-        "button_disabled_border": "#1f2a34",
-        "primary_text": "#05201d",
-        "primary_bg": "#72f2d3",
-        "primary_border": "#72f2d3",
-        "primary_hover_bg": "#8dffe3",
-        "danger_text": "#ffe9ec",
-        "danger_bg": "#4b202a",
-        "danger_border": "#6f3441",
-        "danger_hover_bg": "#682938",
-        "secondary_bg": "#142331",
-        "secondary_border": "#2e4557",
-        "input_text": "#eff8fd",
-        "input_bg": "#0c1721",
-        "input_border": "#2d4354",
-        "input_hover_border": "#4f788d",
-        "input_hover_bg": "#101f2c",
-        "arrow": "#72f2d3",
-        "list_text": "#dbe9f1",
-        "list_bg": "#081019",
-        "list_border": "#223443",
-        "list_hover_bg": "#243f51",
-        "list_hover_text": "#ffffff",
-        "selection_bg": "#1f3d4c",
-        "selection_text": "#ffffff",
-        "progress_bg": "#162431",
-        "progress_chunk": "#72f2d3",
-        "splitter": "#182532",
-        "scrollbar": "#2f4656",
-    },
+QUEUE_STATUS_COLORS = {
+    "queued": "muted", "running": "running", "done": "done",
+    "failed": "danger", "cancelled": "muted",
 }
-
-DESIGN_TOKENS = {
-    "radius": {
-        "control": 8,
-        "menu": 8,
-    },
-    "control": {
-        "min_height": 32,
-        "horizontal_padding": 12,
-        "combo_arrow_width": 36,
-        "combo_min_width": 190,
-        "combo_popup_item_height": 32,
-        "combo_popup_padding": 8,
-        "settings_label_height": 15,
-        "model_download_min_width": 96,
-    },
-}
-
-
-# Glyph + palette colour key shown next to each queued file. The "done" glyph is
-# the completion checkmark; finished items stay in the queue rather than
-# being removed.
-QUEUE_STATUS_DISPLAY = {
-    "queued": ("○", "muted"),
-    "running": ("▶", "arrow"),
-    "done": ("✓", "primary_bg"),
-    "failed": ("✗", "danger_bg"),
-    "cancelled": ("⊘", "muted"),
-}
-# Internal status key -> English source label. Only the label is translated,
-# at display time (see _queue_status_label); logic always uses the keys.
 QUEUE_STATUS_LABEL = {
     "queued": N_("Queued"),
     "running": N_("Transcribing"),
@@ -341,7 +188,7 @@ class ComboPopupListDelegate(QStyledItemDelegate):
     def paint(self, painter: QPainter, option: QStyleOptionViewItem, index) -> None:
         opt = QStyleOptionViewItem(option)
         self.initStyleOption(opt, index)
-        is_hovered = bool(opt.state & QStyle.StateFlag.State_MouseOver)
+        is_hovered = bool(opt.state & (QStyle.StateFlag.State_MouseOver | QStyle.StateFlag.State_Selected))
         is_current = bool(index.data(Qt.ItemDataRole.UserRole + 1))
 
         painter.save()
@@ -411,7 +258,7 @@ class DesignComboBox(QComboBox):
             item.setData(Qt.ItemDataRole.UserRole, row)
             item.setData(Qt.ItemDataRole.UserRole + 1, row == current_index)
             popup_list.addItem(item)
-        popup_list.clearSelection()
+        popup_list.setCurrentRow(current_index)
         item_height = DESIGN_TOKENS["control"]["combo_popup_item_height"] + 14
         visible_rows = min(self.count(), self.maxVisibleItems())
         popup_height = max(1, visible_rows) * item_height + DESIGN_TOKENS["control"]["combo_popup_padding"] * 2
@@ -441,6 +288,7 @@ class DesignComboBox(QComboBox):
         frame.move(pos_x, pos_y)
         frame.show()
         frame.raise_()
+        popup_list.setFocus()
         self._popup_open = True
         self.update()
 
@@ -478,16 +326,17 @@ class DesignComboBox(QComboBox):
         popup_list.setFrameShape(QFrame.Shape.NoFrame)
         popup_list.setLineWidth(0)
         popup_list.setMidLineWidth(0)
-        popup_list.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        popup_list.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         popup_list.setMouseTracking(True)
         popup_list.viewport().setMouseTracking(True)
         popup_list.viewport().setAttribute(Qt.WidgetAttribute.WA_Hover, True)
-        popup_list.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        popup_list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         popup_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         popup_list.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         popup_delegate = ComboPopupListDelegate(popup_list)
         popup_list.setItemDelegate(popup_delegate)
         popup_list.itemClicked.connect(self._select_popup_item)
+        popup_list.itemActivated.connect(self._select_popup_item)
         layout.addWidget(popup_list)
 
         self._popup_frame = frame
@@ -518,34 +367,6 @@ class DesignComboBox(QComboBox):
         else:
             painter.drawLine(start_x, center_y - 2, start_x + 5, center_y + 3)
             painter.drawLine(start_x + 5, center_y + 3, start_x + 10, center_y - 2)
-
-
-class XCheckBox(QCheckBox):
-    def paintEvent(self, event) -> None:
-        super().paintEvent(event)
-        if not self.isChecked():
-            return
-
-        option = QStyleOptionButton()
-        self.initStyleOption(option)
-        indicator = self.style().subElementRect(QStyle.SubElement.SE_CheckBoxIndicator, option, self)
-        margin = 4
-
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QPen(Qt.GlobalColor.black, 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-        painter.drawLine(
-            indicator.left() + margin,
-            indicator.top() + margin,
-            indicator.right() - margin,
-            indicator.bottom() - margin,
-        )
-        painter.drawLine(
-            indicator.right() - margin,
-            indicator.top() + margin,
-            indicator.left() + margin,
-            indicator.bottom() - margin,
-        )
 
 
 class QueueTable(QTableWidget):
@@ -643,6 +464,7 @@ class QueueItemPreviewDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(title)
         self.setMinimumWidth(520)
+        self.colors = THEME_PALETTES[parent.theme_name]
         self.media_player: QMediaPlayer | None = None
 
         layout = QVBoxLayout(self)
@@ -658,6 +480,7 @@ class QueueItemPreviewDialog(QDialog):
         if can_preview:
             self.video_widget = QVideoWidget()
             self.video_widget.setMinimumHeight(220)
+            self.video_widget.hide()
             self.video_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
             layout.addWidget(self.video_widget, stretch=1)
 
@@ -666,20 +489,20 @@ class QueueItemPreviewDialog(QDialog):
 
             self.rewind_btn = QPushButton()
             self.rewind_btn.setProperty("role", "secondary")
-            self.rewind_btn.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaSeekBackward))
+            self.rewind_btn.setIcon(icon("back", self.colors))
             self.rewind_btn.setToolTip(_("Rewind 10 seconds."))
             self.rewind_btn.clicked.connect(lambda: self._seek_relative(-10000))
             controls_row.addWidget(self.rewind_btn)
 
             self.play_pause_btn = QPushButton(_("Play"))
             self.play_pause_btn.setProperty("role", "secondary")
-            self.play_pause_btn.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaPlay))
+            self.play_pause_btn.setIcon(icon("play", self.colors))
             self.play_pause_btn.clicked.connect(self._toggle_playback)
             controls_row.addWidget(self.play_pause_btn)
 
             self.forward_btn = QPushButton()
             self.forward_btn.setProperty("role", "secondary")
-            self.forward_btn.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaSeekForward))
+            self.forward_btn.setIcon(icon("forward", self.colors))
             self.forward_btn.setToolTip(_("Fast-forward 10 seconds."))
             self.forward_btn.clicked.connect(lambda: self._seek_relative(10000))
             controls_row.addWidget(self.forward_btn)
@@ -711,6 +534,7 @@ class QueueItemPreviewDialog(QDialog):
             self.media_player = QMediaPlayer(self)
             self.media_player.setAudioOutput(self.audio_output)
             self.media_player.setVideoOutput(self.video_widget)
+            self.media_player.hasVideoChanged.connect(self.video_widget.setVisible)
             self.media_player.durationChanged.connect(self._on_duration_changed)
             self.media_player.positionChanged.connect(self._on_position_changed)
             self.media_player.playbackStateChanged.connect(self._on_playback_state_changed)
@@ -763,8 +587,7 @@ class QueueItemPreviewDialog(QDialog):
     def _on_playback_state_changed(self, state) -> None:
         is_playing = state == QMediaPlayer.PlaybackState.PlayingState
         self.play_pause_btn.setText(_("Pause") if is_playing else _("Play"))
-        icon = QStyle.StandardPixmap.SP_MediaPause if is_playing else QStyle.StandardPixmap.SP_MediaPlay
-        self.play_pause_btn.setIcon(self.style().standardIcon(icon))
+        self.play_pause_btn.setIcon(icon("pause" if is_playing else "play", self.colors))
 
     def _on_media_error(self, error, message: str) -> None:
         if error == QMediaPlayer.Error.NoError or not message:
@@ -782,7 +605,8 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle(f"Transcriber-LP {APP_VERSION}")
         # Keep the window within a full-HD height (≤1050) so it fits on 1080p displays.
-        self.resize(1320, 900)
+        available = self.screen().availableGeometry()
+        self.resize(min(1320, available.width() - 36), min(860, available.height() - 56))
         self.thread_pool = QThreadPool.globalInstance()
         self.model_manager = ModelManager()
         self.selected_file: Path | None = None
@@ -911,60 +735,67 @@ class MainWindow(QMainWindow):
         central = QWidget()
         central.setObjectName("appRoot")
         root = QVBoxLayout(central)
-        root.setContentsMargins(22, 10, 22, 16)
-        root.setSpacing(6)
+        inset = DESIGN_TOKENS["inset"]
+        gap = DESIGN_TOKENS["gap"]
+        root.setContentsMargins(inset, gap, inset, gap)
+        root.setSpacing(gap)
 
         header = QWidget()
         header.setObjectName("header")
-        header_layout = QVBoxLayout(header)
+        header_layout = QHBoxLayout(header)
         header_layout.setContentsMargins(0, 0, 0, 0)
-        header_layout.setSpacing(4)
+        header_layout.setSpacing(gap)
+        self.brand = QLabel()
+        header_layout.addWidget(self.brand)
 
         title = QLabel("Transcriber-LP")
         title.setObjectName("appTitle")
         header_layout.addWidget(title)
+        header_layout.addStretch()
         root.addWidget(header)
 
         splitter = QSplitter()
         splitter.setObjectName("mainSplitter")
         splitter.setChildrenCollapsible(False)
+        splitter.setHandleWidth(1)
         root.addWidget(splitter, stretch=1)
         self.setCentralWidget(central)
 
         # The whole left panel is the drop target — drag files anywhere over it.
         left = DropArea(self.enqueue_paths)
-        left.setMinimumWidth(360)
+        left.setMinimumWidth(455)
         left.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
         left_layout = QVBoxLayout(left)
-        left_layout.setContentsMargins(0, 0, 14, 0)
+        left_layout.setContentsMargins(0, 0, inset, 0)
         left_layout.setSpacing(6)
 
-        self.browse_btn = QPushButton(_("Add or Drop files here"))
+        self.browse_btn = QPushButton(_("Add files"))
         self.browse_btn.setObjectName("browseButton")
         self.browse_btn.setProperty("role", "secondary")
-        self.browse_btn.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_DialogOpenButton))
         self.browse_btn.clicked.connect(self.browse_file)
         self.browse_btn.setToolTip(_("Add one or more media files to the queue: pick them, or drag and drop them anywhere on this panel."))
-        left_layout.addWidget(self.browse_btn)
+        header_layout.addWidget(self.browse_btn)
 
         batch_box = QGroupBox(_("Queue"))
         batch_box.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         batch_layout = QVBoxLayout(batch_box)
-        batch_layout.setContentsMargins(16, 16, 16, 12)
+        batch_layout.setContentsMargins(0, gap, 0, gap)
         batch_layout.setSpacing(6)
 
         self.batch_list = QueueTable(0, 4)
         self.batch_list.setObjectName("queueTable")
         self.batch_list.row_move_handler = self.move_queue_row
         self.batch_list.setHorizontalHeaderLabels([_("File"), _("Duration"), _("Date"), _("Status")])
-        self.batch_list.setMinimumHeight(64)
+        self.batch_list.setMinimumHeight(106)
         self.batch_list.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.batch_list.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.batch_list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.batch_list.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.batch_list.setShowGrid(False)
         self.batch_list.setWordWrap(False)
+        self.batch_list.horizontalHeader().setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         self.batch_list.verticalHeader().setVisible(False)
+        self.batch_list.verticalHeader().setDefaultSectionSize(34)
         header = self.batch_list.horizontalHeader()
         header.setHighlightSections(False)
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
@@ -977,113 +808,83 @@ class MainWindow(QMainWindow):
         self.batch_list.itemDoubleClicked.connect(lambda _item: self.retrieve_batch_output())
         self.batch_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.batch_list.customContextMenuRequested.connect(self.show_queue_context_menu)
-        self.batch_list.setToolTip(
-            _(
-                "Loaded media files. Click a column header to sort, or drag rows to reorder. "
-                "Completed files stay here with a ✓ checkmark."
-            )
-        )
+        self.batch_list.setAccessibleName(_("Queue"))
         batch_layout.addWidget(self.batch_list, stretch=1)
 
         batch_row_one = QHBoxLayout()
         batch_row_one.setSpacing(8)
-        self.remove_batch_btn = QPushButton(_("Remove"))
-        self.remove_batch_btn.setProperty("role", "secondary")
+        self.remove_batch_btn = QPushButton()
+        self.remove_batch_btn.setAccessibleName(_("Remove"))
         self.remove_batch_btn.clicked.connect(self.remove_selected_batch_item)
         self.remove_batch_btn.setEnabled(False)
         self.remove_batch_btn.setToolTip(_("Remove the selected item from the queue."))
         batch_row_one.addWidget(self.remove_batch_btn)
 
         self.move_up_btn = QPushButton()
-        self.move_up_btn.setObjectName("iconButton")
         self.move_up_btn.setProperty("role", "secondary")
-        self.move_up_btn.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_ArrowUp))
         self.move_up_btn.clicked.connect(lambda: self.move_selected_queue_item(-1))
         self.move_up_btn.setEnabled(False)
-        self.move_up_btn.setFixedWidth(42)
         self.move_up_btn.setToolTip(_("Move the selected file up in the queue. You can also drag rows to reorder."))
         batch_row_one.addWidget(self.move_up_btn)
 
         self.move_down_btn = QPushButton()
-        self.move_down_btn.setObjectName("iconButton")
         self.move_down_btn.setProperty("role", "secondary")
-        self.move_down_btn.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_ArrowDown))
         self.move_down_btn.clicked.connect(lambda: self.move_selected_queue_item(1))
         self.move_down_btn.setEnabled(False)
-        self.move_down_btn.setFixedWidth(42)
         self.move_down_btn.setToolTip(_("Move the selected file down in the queue. You can also drag rows to reorder."))
         batch_row_one.addWidget(self.move_down_btn)
 
         batch_row_one.addStretch(1)
 
-        self.clear_done_btn = QPushButton()
-        self.clear_done_btn.setObjectName("iconButton")
-        self.clear_done_btn.setProperty("role", "secondary")
-        self.clear_done_btn.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_DialogApplyButton))
+        self.clear_done_btn = QPushButton(_("Clear done"))
+        self.clear_done_btn.setProperty("role", "plain")
         self.clear_done_btn.clicked.connect(self.clear_done_items)
         self.clear_done_btn.setEnabled(False)
-        self.clear_done_btn.setFixedWidth(42)
-        self.clear_done_btn.setToolTip(_("Clear done — remove completed (✓) files from the queue."))
+        self.clear_done_btn.setToolTip(_("Remove completed files from the queue."))
         batch_row_one.addWidget(self.clear_done_btn)
 
         self.clear_batch_btn = QPushButton()
-        self.clear_batch_btn.setObjectName("iconButton")
         self.clear_batch_btn.setProperty("role", "secondary")
-        self.clear_batch_btn.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_TrashIcon))
         self.clear_batch_btn.clicked.connect(self.clear_batch_queue)
         self.clear_batch_btn.setEnabled(False)
-        self.clear_batch_btn.setFixedWidth(42)
         self.clear_batch_btn.setToolTip(_("Reset queue — remove every file from the queue (asks for confirmation)."))
         batch_row_one.addWidget(self.clear_batch_btn)
         batch_layout.addLayout(batch_row_one)
 
-        batch_row_two = QHBoxLayout()
-        batch_row_two.setSpacing(8)
         self.batch_transcribe_btn = QPushButton(_("Transcribe queue"))
-        self.batch_transcribe_btn.setProperty("role", "primary")
+        self.batch_transcribe_btn.setProperty("role", "secondary")
         self.batch_transcribe_btn.clicked.connect(self.start_batch_transcription)
         self.batch_transcribe_btn.setEnabled(False)
         self.batch_transcribe_btn.setToolTip(_("Transcribe every not-yet-done file in the queue sequentially."))
-        batch_row_two.addWidget(self.batch_transcribe_btn)
 
         self.retrieve_batch_btn = QPushButton(_("Retrieve output"))
         self.retrieve_batch_btn.setProperty("role", "secondary")
         self.retrieve_batch_btn.clicked.connect(self.retrieve_batch_output)
         self.retrieve_batch_btn.setEnabled(False)
         self.retrieve_batch_btn.setToolTip(_("Open the selected completed output in the transcript editor."))
-        batch_row_two.addWidget(self.retrieve_batch_btn)
-        batch_layout.addLayout(batch_row_two)
+        batch_row_one.addWidget(self.retrieve_batch_btn)
 
         left_layout.addWidget(batch_box, stretch=2)
 
-        settings_box = QGroupBox(_("⚙ Settings"))
-        settings_layout = QVBoxLayout(settings_box)
-        settings_layout.setContentsMargins(16, 16, 16, 12)
-        settings_layout.setSpacing(8)
-
-        def settings_label(text: str) -> QLabel:
-            label = QLabel(text)
-            label.setProperty("role", "settingsLabel")
-            label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-            label.setMinimumHeight(DESIGN_TOKENS["control"]["settings_label_height"])
-            label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-            return label
+        settings_box = QGroupBox(_("Settings"))
+        settings_layout = QGridLayout(settings_box)
+        settings_layout.setContentsMargins(0, gap, 0, inset)
+        settings_layout.setSpacing(gap)
+        settings_layout.setColumnStretch(1, 1)
 
         def add_settings_row(text: str, field: QWidget) -> None:
-            field_group = QWidget()
-            field_group.setObjectName("settingsFieldGroup")
-            field_group_layout = QVBoxLayout(field_group)
-            field_group_layout.setContentsMargins(0, 0, 0, 0)
-            field_group_layout.setSpacing(4)
-            field_group_layout.addWidget(settings_label(text))
-            field_group_layout.addWidget(field)
-            settings_layout.addWidget(field_group)
+            row = settings_layout.rowCount()
+            label = QLabel(text)
+            label.setProperty("role", "settingsLabel")
+            label.setBuddy(field)
+            field.setAccessibleName(text)
+            settings_layout.addWidget(label, row, 0)
+            settings_layout.addWidget(field, row, 1)
 
         self.output_combo = DesignComboBox()
         self.output_combo.addItems(["txt", "srt", "vtt"])
         self.output_combo.setToolTip(_("Choose the output subtitle/text format for the transcription."))
-        add_settings_row(_("Output format"), self.output_combo)
-        self.save_timestamps_checkbox = XCheckBox(_("Timestamped output"))
+        self.save_timestamps_checkbox = QCheckBox(_("Timestamped output"))
         self.save_timestamps_checkbox.setMinimumHeight(DESIGN_TOKENS["control"]["min_height"])
         self.save_timestamps_checkbox.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.save_timestamps_checkbox.setChecked(self._settings_bool("export/save_timestamps", False))
@@ -1093,7 +894,6 @@ class MainWindow(QMainWindow):
         self.save_timestamps_checkbox.toggled.connect(
             lambda enabled: self.settings.setValue("export/save_timestamps", enabled)
         )
-        add_settings_row(_("Timestamp output"), self.save_timestamps_checkbox)
 
         self.model_combo = DesignComboBox()
         self.model_combo.empty_click_handler = self.show_model_settings
@@ -1124,6 +924,8 @@ class MainWindow(QMainWindow):
         add_settings_row(_("Source language"), self.source_language_combo)
         add_settings_row(_("Translation target"), self.target_language_combo)
 
+        add_settings_row(_("Output format"), self.output_combo)
+        settings_layout.addWidget(self.save_timestamps_checkbox, settings_layout.rowCount(), 1)
         left_layout.addWidget(settings_box)
 
         button_row = QHBoxLayout()
@@ -1132,7 +934,8 @@ class MainWindow(QMainWindow):
         self.transcribe_btn.setProperty("role", "primary")
         self.transcribe_btn.clicked.connect(self.start_transcription)
         self.transcribe_btn.setToolTip(_("Start the transcription process for the selected file."))
-        button_row.addWidget(self.transcribe_btn)
+        button_row.addWidget(self.transcribe_btn, stretch=1)
+        button_row.addWidget(self.batch_transcribe_btn)
 
         self.stop_btn = QPushButton(_("Stop"))
         self.stop_btn.setProperty("role", "danger")
@@ -1145,7 +948,7 @@ class MainWindow(QMainWindow):
         self.open_output_btn.setProperty("role", "secondary")
         self.open_output_btn.clicked.connect(self.open_outputs)
         self.open_output_btn.setToolTip(_("Open the folder where transcription outputs are saved."))
-        button_row.addWidget(self.open_output_btn)
+        header_layout.addWidget(self.open_output_btn)
 
         self.reset_btn = QPushButton(_("Reset"))
         self.reset_btn.setProperty("role", "secondary")
@@ -1156,38 +959,41 @@ class MainWindow(QMainWindow):
                 "Output files already saved on disk are not affected."
             )
         )
-        button_row.addWidget(self.reset_btn)
+        header_layout.addWidget(self.reset_btn)
         left_layout.addLayout(button_row)
 
         self.progress = QProgressBar()
         self.progress.setRange(0, 1)
         self.progress.setValue(0)
-        self.progress.setTextVisible(True)
+        self.progress.setTextVisible(False)
         self.progress.setToolTip(_("Shows the current progress of downloads or transcription."))
-        left_layout.addWidget(self.progress)
+        root.addWidget(self.progress)
 
         self.progress_label = QLabel(_("Ready"))
         self.progress_label.setObjectName("progressLabel")
         self.progress_label.setWordWrap(True)
         self.progress_label.setToolTip(_("Current status of the application."))
-        left_layout.addWidget(self.progress_label)
+        footer = QHBoxLayout()
+        footer.addWidget(self.progress_label, stretch=1)
+        root.addLayout(footer)
 
         right = QWidget()
         right.setMinimumWidth(520)
         right.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         right_layout = QVBoxLayout(right)
-        right_layout.setContentsMargins(14, 0, 0, 0)
+        right_layout.setContentsMargins(inset, 0, 0, 0)
         right_layout.setSpacing(6)
 
         review_splitter = QSplitter(Qt.Orientation.Vertical)
         review_splitter.setObjectName("reviewSplitter")
         review_splitter.setChildrenCollapsible(False)
+        review_splitter.setHandleWidth(gap)
         right_layout.addWidget(review_splitter, stretch=1)
 
         media_box = QGroupBox(_("Media Preview"))
         media_box.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         media_layout = QVBoxLayout(media_box)
-        media_layout.setContentsMargins(16, 20, 16, 14)
+        media_layout.setContentsMargins(0, gap, 0, gap)
         media_layout.setSpacing(8)
         self.video_widget = QVideoWidget()
         self.video_widget.setObjectName("videoPreview")
@@ -1199,7 +1005,7 @@ class MainWindow(QMainWindow):
         player_row.setSpacing(8)
         self.play_pause_btn = QPushButton(_("Play"))
         self.play_pause_btn.setProperty("role", "secondary")
-        self.play_pause_btn.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaPlay))
+        self.play_pause_btn.setIcon(icon("play", THEME_PALETTES[self.theme_name]))
         self.play_pause_btn.setEnabled(False)
         self.play_pause_btn.clicked.connect(self.toggle_playback)
         self.play_pause_btn.setToolTip(_("Play or pause the selected source media."))
@@ -1207,7 +1013,6 @@ class MainWindow(QMainWindow):
 
         self.media_stop_btn = QPushButton(_("Stop"))
         self.media_stop_btn.setProperty("role", "secondary")
-        self.media_stop_btn.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaStop))
         self.media_stop_btn.setEnabled(False)
         self.media_stop_btn.clicked.connect(self.stop_media)
         self.media_stop_btn.setToolTip(_("Stop media playback."))
@@ -1234,6 +1039,9 @@ class MainWindow(QMainWindow):
         self.media_player = QMediaPlayer(self)
         self.media_player.setAudioOutput(self.audio_output)
         self.media_player.setVideoOutput(self.video_widget)
+        self.media_box = media_box
+        self.review_splitter = review_splitter
+        self.media_player.hasVideoChanged.connect(self._set_video_visible)
         self.media_player.durationChanged.connect(self.on_media_duration_changed)
         self.media_player.positionChanged.connect(self.on_media_position_changed)
         self.media_player.playbackStateChanged.connect(self.on_playback_state_changed)
@@ -1242,25 +1050,24 @@ class MainWindow(QMainWindow):
         editor_box = QGroupBox(_("Transcript Editor"))
         editor_box.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         editor_layout = QVBoxLayout(editor_box)
-        editor_layout.setContentsMargins(16, 20, 16, 14)
+        editor_layout.setContentsMargins(0, gap, 0, 0)
         editor_layout.setSpacing(8)
         editor_header = QHBoxLayout()
         editor_header.setContentsMargins(0, 0, 0, 0)
         self.transcript_label = QLabel(_("No transcript loaded"))
         self.transcript_label.setObjectName("transcriptLabel")
-        self.transcript_label.setWordWrap(True)
+        self.transcript_label.setTextFormat(Qt.PlainText)
+        self.transcript_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         editor_header.addWidget(self.transcript_label, stretch=1)
 
         self.open_transcript_btn = QPushButton(_("Open transcript"))
         self.open_transcript_btn.setProperty("role", "secondary")
-        self.open_transcript_btn.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_DialogOpenButton))
         self.open_transcript_btn.clicked.connect(self.open_transcript_file)
         self.open_transcript_btn.setToolTip(_("Open an existing transcript file for quick corrections."))
         editor_header.addWidget(self.open_transcript_btn)
 
         self.save_transcript_btn = QPushButton(_("Save changes"))
-        self.save_transcript_btn.setProperty("role", "primary")
-        self.save_transcript_btn.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_DialogSaveButton))
+        self.save_transcript_btn.setProperty("role", "secondary")
         self.save_transcript_btn.setEnabled(False)
         self.save_transcript_btn.clicked.connect(self.save_transcript)
         self.save_transcript_btn.setToolTip(_("Save the corrected transcript back to the loaded file."))
@@ -1269,7 +1076,7 @@ class MainWindow(QMainWindow):
 
         self.transcript_editor = QPlainTextEdit()
         self.transcript_editor.setObjectName("transcriptEditor")
-        self.transcript_editor.setPlaceholderText(_("Completed transcripts open here for quick correction."))
+        self.transcript_editor.setAccessibleName(_("Transcript Editor"))
         self.transcript_editor.setEnabled(False)
         self.transcript_editor.setMinimumHeight(60)
         self.transcript_editor.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
@@ -1278,48 +1085,63 @@ class MainWindow(QMainWindow):
         editor_layout.addWidget(self.transcript_editor, stretch=1)
         review_splitter.addWidget(editor_box)
 
-        log_panel = QWidget()
-        log_panel.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        log_panel_layout = QVBoxLayout(log_panel)
-        log_panel_layout.setContentsMargins(0, 0, 0, 0)
-        log_panel_layout.setSpacing(8)
-        log_header = QHBoxLayout()
-        log_header.setContentsMargins(0, 0, 0, 0)
-        log_title = QLabel(_("Log"))
-        log_title.setObjectName("sectionTitle")
-        log_header.addWidget(log_title)
-        log_header.addStretch()
-        self.log_auto_scroll_checkbox = XCheckBox(_("Auto-scroll"))
+        self.log_toggle = QPushButton(_("Log"))
+        self.log_toggle.setCheckable(True)
+        self.log_toggle.setProperty("role", "plain")
+        footer.addWidget(self.log_toggle)
+        self.log_auto_scroll_checkbox = QCheckBox(_("Auto-scroll"))
         self.log_auto_scroll_checkbox.setChecked(self.log_auto_scroll)
         self.log_auto_scroll_checkbox.setToolTip(_("Keep the log pinned to the newest line."))
         self.log_auto_scroll_checkbox.toggled.connect(self.set_log_auto_scroll)
-        log_header.addWidget(self.log_auto_scroll_checkbox)
-        log_panel_layout.addLayout(log_header)
+        footer.addWidget(self.log_auto_scroll_checkbox)
+        self.log_auto_scroll_checkbox.hide()
         self.log = QPlainTextEdit()
         self.log.setObjectName("logPanel")
         self.log.setReadOnly(True)
         self.log.setMinimumHeight(54)
         self.log.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.log.setToolTip(_("Detailed log output from transcription and downloads."))
-        log_panel_layout.addWidget(self.log, stretch=1)
-        review_splitter.addWidget(log_panel)
-        review_splitter.setSizes([320, 230, 130])
-        review_splitter.setStretchFactor(0, 5)
-        review_splitter.setStretchFactor(1, 3)
-        review_splitter.setStretchFactor(2, 2)
+        self.log.hide()
+        self.log.setMaximumBlockCount(3000)
+        self.log.setMaximumHeight(148)
+        root.insertWidget(2, self.log)
+        self.log_toggle.toggled.connect(self._toggle_log)
+        self._set_video_visible(False)
 
         splitter.addWidget(left)
         splitter.addWidget(right)
-        splitter.setSizes([540, 780])
+        for button in (self.remove_batch_btn, self.move_up_btn, self.move_down_btn, self.clear_batch_btn):
+            button.setObjectName("iconButton")
+            button.setFixedWidth(DESIGN_TOKENS["control"]["min_height"] + 2)
+            if not button.accessibleName():
+                button.setAccessibleName(button.toolTip())
+        self.browse_btn.setShortcut("Ctrl+O")
+        self.save_transcript_btn.setShortcut("Ctrl+S")
+        self.media_slider.setAccessibleName(_("Media Preview"))
+        splitter.setSizes([506, 814])
         splitter.setStretchFactor(0, 2)
         splitter.setStretchFactor(1, 3)
         self.set_theme(self.theme_name, persist=False)
         self.sync_action_controls()
 
+    def _toggle_log(self, visible: bool) -> None:
+        self.log.setVisible(visible)
+        self.log_auto_scroll_checkbox.setVisible(visible)
+        self.log_toggle.setIcon(icon("down" if visible else "right", THEME_PALETTES[self.theme_name]))
+
+    def _set_video_visible(self, visible: bool) -> None:
+        self.video_widget.setVisible(visible)
+        self.media_box.layout().invalidate()
+        compact_height = self.media_box.sizeHint().height() + DESIGN_TOKENS["gap"]
+        self.media_box.setMaximumHeight(16777215 if visible else compact_height)
+        if visible:
+            height = self.review_splitter.height()
+            self.review_splitter.setSizes([height * 2 // 5, height * 3 // 5])
+
     def enqueue_paths(self, paths) -> list[Path]:
         """Add one or more media files to the queue and select the first new one.
 
-        Used by drag-and-drop and the "Add or Drop files here" picker so every
+        Used by drag-and-drop and the "Add files" picker so every
         loaded file lives in a single queue and stays there with a status glyph.
         """
         known_paths = {str(item["path"]) for item in self.batch_items}
@@ -1580,15 +1402,15 @@ class MainWindow(QMainWindow):
     def refresh_batch_list(self) -> None:
         current_row = self.batch_list.currentRow()
         colors = THEME_PALETTES[self.theme_name]
-        text_color = QColor(colors["list_text"])
+        text_color = QColor(colors["ink"])
         self.batch_list.blockSignals(True)
         self.batch_list.setRowCount(len(self.batch_items))
         for row, item in enumerate(self.batch_items):
             path = Path(item["path"])
             display_name = item.get("display_name") or path.name
             status = str(item.get("status") or "queued")
-            glyph, color_key = QUEUE_STATUS_DISPLAY.get(status, QUEUE_STATUS_DISPLAY["queued"])
-            row_color = QColor(colors.get(color_key, colors["list_text"]))
+            color_key = QUEUE_STATUS_COLORS.get(status, "muted")
+            row_color = QColor(colors.get(color_key, colors["ink"]))
             output = item.get("output")
             suffix = f"  →  {Path(output).name}" if output else ""
             status_label = _queue_status_label(status)
@@ -1599,7 +1421,7 @@ class MainWindow(QMainWindow):
             if item.get("duration_s") is None and str(path) not in self._duration_probes_inflight:
                 self._start_duration_probe(path)
 
-            file_cell = self._queue_cell(f"{glyph}  {display_name}{suffix}", row_color, tooltip)
+            file_cell = self._queue_cell(display_name, text_color, tooltip + suffix)
             duration_cell = self._queue_cell(self._queue_duration_text(item), text_color, tooltip)
             date_cell = self._queue_cell(self._queue_date_text(item), text_color, tooltip)
             status_cell = self._queue_cell(status_label, row_color, tooltip)
@@ -1856,7 +1678,6 @@ class MainWindow(QMainWindow):
         actual = self._batch_item_index(index)
         self.batch_items[actual]["status"] = "running"
         self.refresh_batch_list()
-        self._select_queue_row(actual)
         self.progress_label.setText(
             _("Transcribing {current}/{total}: {name}").format(
                 current=self.batch_completed + 1, total=self.batch_total, name=Path(input_path).name
@@ -1891,7 +1712,6 @@ class MainWindow(QMainWindow):
         self.batch_completed += 1
         self.progress.setValue(self.batch_completed)
         self.refresh_batch_list()
-        self._select_queue_row(actual)
         self.append_log(
             _("Queue item failed: {path} :: {error}").format(path=self.batch_items[actual]['path'], error=message)
         )
@@ -1944,6 +1764,8 @@ class MainWindow(QMainWindow):
         self.sync_action_controls()
 
     def retrieve_batch_output(self) -> None:
+        if self.current_worker is not None:
+            return
         row = self.batch_list.currentRow()
         if row < 0 or row >= len(self.batch_items):
             return
@@ -1975,7 +1797,7 @@ class MainWindow(QMainWindow):
             self.model_combo.setCurrentIndex(medium_index)
 
         if not items:
-            self.model_combo.addItem(_("click here to download a model"), userData=None)
+            self.model_combo.addItem(_("No model installed"), userData=None)
             self.model_combo.setCurrentIndex(0)
 
         self.refresh_model_settings_list()
@@ -2033,7 +1855,7 @@ class MainWindow(QMainWindow):
         intro.setWordWrap(True)
         layout.addWidget(intro)
 
-        self.disable_context_checkbox = XCheckBox(_("Don't carry text between segments (recommended)"))
+        self.disable_context_checkbox = QCheckBox(_("Don't carry text between segments (recommended)"))
         context_tooltip = _(
             "When on, each segment is decoded without using the previous segment's "
             "transcribed text as context. This is what stops a single bad guess "
@@ -2300,7 +2122,7 @@ class MainWindow(QMainWindow):
             return
 
         self.auto_model_prompted = True
-        self.progress_label.setText(_("Download a model from Settings before transcribing."))
+        self.progress_label.setText(_("No model installed"))
         action = self._prompt_model_download()
         if action == "download":
             self.show_model_settings()
@@ -2558,7 +2380,7 @@ class MainWindow(QMainWindow):
         self.position_label.setText("00:00")
         self.duration_label.setText("00:00")
         self.play_pause_btn.setText(_("Play"))
-        self.play_pause_btn.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaPlay))
+        self.play_pause_btn.setIcon(icon("play", THEME_PALETTES[self.theme_name]))
 
     def load_media(self, path: Path) -> None:
         self.media_player.stop()
@@ -2566,7 +2388,7 @@ class MainWindow(QMainWindow):
         self.media_slider.setValue(0)
         self.media_loaded = True
         self.play_pause_btn.setText(_("Play"))
-        self.play_pause_btn.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaPlay))
+        self.play_pause_btn.setIcon(icon("play", THEME_PALETTES[self.theme_name]))
         self.position_label.setText("00:00")
         self.duration_label.setText("00:00")
         self.sync_action_controls()
@@ -2596,8 +2418,7 @@ class MainWindow(QMainWindow):
     def on_playback_state_changed(self, state) -> None:
         is_playing = state == QMediaPlayer.PlaybackState.PlayingState
         self.play_pause_btn.setText(_("Pause") if is_playing else _("Play"))
-        icon = QStyle.StandardPixmap.SP_MediaPause if is_playing else QStyle.StandardPixmap.SP_MediaPlay
-        self.play_pause_btn.setIcon(self.style().standardIcon(icon))
+        self.play_pause_btn.setIcon(icon("pause" if is_playing else "play", THEME_PALETTES[self.theme_name]))
         self.sync_action_controls()
 
     def on_media_error(self, error, message: str) -> None:
@@ -2619,7 +2440,7 @@ class MainWindow(QMainWindow):
 
     def _editor_changed(self, modified: bool) -> None:
         if self.current_transcript_path is not None:
-            self.transcript_label.setText(self.current_transcript_path.name + (" *" if modified else ""))
+            self.transcript_label.setText(("* " if modified else "") + self.current_transcript_path.name)
             self.transcript_label.setToolTip(str(self.current_transcript_path))
         else:
             self.transcript_label.setToolTip("")
@@ -3214,550 +3035,43 @@ class MainWindow(QMainWindow):
 
     def _sync_combo_item_delegates(self, colors: dict[str, str]) -> None:
         for combo in getattr(self, "styled_combos", []):
-            combo.setProperty("chevronColor", colors["arrow"])
+            combo.setProperty("chevronColor", colors["accent"])
             combo.update()
             delegate = combo.view().itemDelegate()
             if isinstance(delegate, ComboItemDelegate):
                 delegate.set_colors(
-                    hover_bg=colors["list_hover_bg"],
-                    hover_text=colors["list_hover_text"],
-                    text=colors["input_text"],
+                    hover_bg=colors["selection"],
+                    hover_text=colors["ink"],
+                    text=colors["ink"],
                 )
                 combo.view().viewport().update()
             popup_delegate = getattr(combo, "_popup_delegate", None)
             if isinstance(popup_delegate, ComboPopupListDelegate):
                 popup_delegate.set_colors(
-                    hover_bg=colors["list_hover_bg"],
-                    hover_text=colors["list_hover_text"],
-                    text=colors["input_text"],
-                    check=colors["arrow"],
+                    hover_bg=colors["selection"],
+                    hover_text=colors["ink"],
+                    text=colors["ink"],
+                    check=colors["accent"],
                 )
                 if getattr(combo, "_popup_list", None) is not None:
                     combo._popup_list.viewport().update()
 
     def _apply_theme(self) -> None:
         c = THEME_PALETTES[self.theme_name]
-        radius = DESIGN_TOKENS["radius"]
-        control = DESIGN_TOKENS["control"]
+        self.setStyleSheet(stylesheet(c))
         self._sync_combo_item_delegates(c)
-
-        def block(selector: str, body: str) -> str:
-            return f"{selector} {{\n{body}\n}}\n"
-
-        self.setStyleSheet(
-            "\n".join(
-                [
-                    block("QMainWindow", f"background: {c['app_bg']};"),
-                    block(
-                        "QWidget#appRoot",
-                        "\n".join(
-                            [
-                                f"background: {c['app_bg']};",
-                                f"color: {c['root_text']};",
-                                'font-family: "Inter", "SF Pro Text", "Segoe UI", sans-serif;',
-                                "font-size: 13px;",
-                            ]
-                        ),
-                    ),
-                    block(
-                        "QMenuBar",
-                        "\n".join(
-                            [
-                                f"background: {c['menu_bg']};",
-                                f"color: {c['menu_text']};",
-                                "border: none;",
-                                "padding: 4px 8px;",
-                            ]
-                        ),
-                    ),
-                    block("QMenuBar::item", "border-radius: 6px;\npadding: 6px 10px;"),
-                    block("QMenuBar::item:selected", f"background: {c['menu_hover']};"),
-                    block(
-                        "QMenu",
-                        "\n".join(
-                            [
-                                f"background: {c['menu_panel']};",
-                                f"color: {c['root_text']};",
-                                f"border: 1px solid {c['menu_border']};",
-                                f"border-radius: {radius['menu']}px;",
-                                "padding: 6px;",
-                            ]
-                        ),
-                    ),
-                    block("QMenu::item", "border-radius: 6px;\npadding: 7px 24px 7px 10px;"),
-                    block("QMenu::item:selected", f"background: {c['menu_hover']};"),
-                    block("QLabel", f"color: {c['label']};"),
-                    block(
-                        "QLabel#appTitle",
-                        "\n".join(
-                            [
-                                f"color: {c['title']};",
-                                "font-size: 24px;",
-                                "font-weight: 700;",
-                                "letter-spacing: 0;",
-                            ]
-                        ),
-                    ),
-                    block(
-                        "QLabel#progressLabel,\nQLabel#modelDownloadStatus",
-                        "\n".join(
-                            [
-                                f"color: {c['status_text']};",
-                                f"background: {c['status_bg']};",
-                                f"border: 1px solid {c['status_border']};",
-                                "border-radius: 8px;",
-                                "padding: 7px 10px;",
-                            ]
-                        ),
-                    ),
-                    block(
-                        "QLabel#sectionTitle",
-                        f"color: {c['section_title']};\nfont-size: 15px;\nfont-weight: 700;",
-                    ),
-                    block(
-                        "QLabel#dropOverlay",
-                        "\n".join(
-                            [
-                                f"color: {c['drop_text']};",
-                                f"background: {_hex_to_rgba(c['drop_hover_bg'], 0.93)};",
-                                f"border: 3px dashed {c['drop_hover_border']};",
-                                "border-radius: 16px;",
-                                "padding: 18px;",
-                                "font-size: 22px;",
-                                "font-weight: 800;",
-                            ]
-                        ),
-                    ),
-                    block(
-                        "QGroupBox",
-                        "\n".join(
-                            [
-                                f"color: {c['group_text']};",
-                                f"background: {c['group_bg']};",
-                                f"border: 1px solid {c['group_border']};",
-                                "border-radius: 10px;",
-                                "margin-top: 10px;",
-                                "font-size: 14px;",
-                                "font-weight: 700;",
-                            ]
-                        ),
-                    ),
-                    block(
-                        "QGroupBox::title",
-                        "\n".join(
-                            [
-                                "subcontrol-origin: margin;",
-                                "subcontrol-position: top left;",
-                                "left: 14px;",
-                                "padding: 0 8px;",
-                                f"color: {c['group_text']};",
-                                f"background: {c['group_title_bg']};",
-                            ]
-                        ),
-                    ),
-                    block(
-                        'QLabel[role="settingsLabel"]',
-                        "\n".join(
-                            [
-                                f"color: {c['field_label']};",
-                                "font-weight: 700;",
-                            ]
-                        ),
-                    ),
-                    block(
-                        "QPushButton",
-                        "\n".join(
-                            [
-                                "min-height: 28px;",
-                                f"border: 1px solid {c['button_border']};",
-                                "border-radius: 8px;",
-                                "padding: 5px 12px;",
-                                f"color: {c['button_text']};",
-                                f"background: {c['button_bg']};",
-                                "font-weight: 650;",
-                            ]
-                        ),
-                    ),
-                    block(
-                        "QPushButton:enabled:hover",
-                        f"background: {c['button_hover_bg']};\nborder-color: {c['button_hover_border']};",
-                    ),
-                    block("QPushButton:enabled:pressed", f"background: {c['button_pressed_bg']};"),
-                    block(
-                        'QPushButton[role="primary"]',
-                        "\n".join(
-                            [
-                                f"color: {c['primary_text']};",
-                                f"background: {c['primary_bg']};",
-                                f"border-color: {c['primary_border']};",
-                            ]
-                        ),
-                    ),
-                    block(
-                        'QPushButton[role="primary"]:enabled:hover',
-                        f"background: {c['primary_hover_bg']};\nborder-color: {c['primary_hover_bg']};",
-                    ),
-                    block(
-                        'QPushButton[role="danger"]',
-                        "\n".join(
-                            [
-                                f"color: {c['danger_text']};",
-                                f"background: {c['danger_bg']};",
-                                f"border-color: {c['danger_border']};",
-                            ]
-                        ),
-                    ),
-                    block(
-                        'QPushButton[role="danger"]:enabled:hover',
-                        f"background: {c['danger_hover_bg']};\nborder-color: {c['danger_hover_bg']};",
-                    ),
-                    block(
-                        'QPushButton[role="secondary"]',
-                        f"background: {c['secondary_bg']};\nborder-color: {c['secondary_border']};",
-                    ),
-                    block(
-                        'QPushButton[role="secondary"]:enabled:hover',
-                        "\n".join(
-                            [
-                                f"background: {c['button_hover_bg']};",
-                                f"border-color: {c['button_hover_border']};",
-                                f"color: {c['button_text']};",
-                            ]
-                        ),
-                    ),
-                    block(
-                        "QPushButton#browseButton",
-                        "\n".join(
-                            [
-                                "min-height: 32px;",
-                                f"color: {c['title']};",
-                                f"background: {c['input_bg']};",
-                                f"border: 2px solid {c['primary_border']};",
-                                "font-weight: 700;",
-                            ]
-                        ),
-                    ),
-                    block(
-                        "QPushButton#browseButton:enabled:hover",
-                        "\n".join(
-                            [
-                                f"background: {c['primary_bg']};",
-                                f"border-color: {c['primary_hover_bg']};",
-                                f"color: {c['primary_text']};",
-                            ]
-                        ),
-                    ),
-                    block("QPushButton#browseButton:enabled:pressed", f"background: {c['primary_hover_bg']};"),
-                    block(
-                        "QPushButton#downloadModelButton",
-                        "\n".join(
-                            [
-                                "min-height: 32px;",
-                                "padding: 6px 10px;",
-                            ]
-                        ),
-                    ),
-                    block(
-                        "QPushButton#iconButton",
-                        "\n".join(
-                            [
-                                "min-height: 32px;",
-                                "padding: 4px;",
-                            ]
-                        ),
-                    ),
-                    block(
-                        "QPushButton:disabled,\n"
-                        'QPushButton[role="primary"]:disabled,\n'
-                        'QPushButton[role="danger"]:disabled,\n'
-                        'QPushButton[role="secondary"]:disabled,\n'
-                        "QPushButton#browseButton:disabled,\n"
-                        "QPushButton#downloadModelButton:disabled",
-                        "\n".join(
-                            [
-                                f"color: {c['button_disabled_text']};",
-                                f"background: {c['button_disabled_bg']};",
-                                f"border-color: {c['button_disabled_border']};",
-                            ]
-                        ),
-                    ),
-                    block(
-                        "QComboBox",
-                        "\n".join(
-                            [
-                                f"min-height: {control['min_height']}px;",
-                                f"color: {c['input_text']};",
-                                f"background: {c['input_bg']};",
-                                f"border: 1px solid {c['input_border']};",
-                                f"border-radius: {radius['control']}px;",
-                                (
-                                    f"padding: 6px {control['combo_arrow_width']}px "
-                                    f"6px {control['horizontal_padding']}px;"
-                                ),
-                                "font-weight: 600;",
-                            ]
-                        ),
-                    ),
-                    block(
-                        "QComboBox:hover",
-                        f"border-color: {c['input_hover_border']};\nbackground: {c['input_hover_bg']};",
-                    ),
-                    block(
-                        "QComboBox:focus",
-                        f"border-color: {c['primary_border']};\nbackground: {c['input_hover_bg']};",
-                    ),
-                    block("QComboBox::drop-down", f"width: {control['combo_arrow_width']}px;\nborder: none;"),
-                    block(
-                        "QComboBox::down-arrow",
-                        "\n".join(
-                            [
-                                "image: none;",
-                                "width: 0;",
-                                "height: 0;",
-                                "margin-right: 12px;",
-                            ]
-                        ),
-                    ),
-                    block(
-                        "QComboBox QAbstractItemView",
-                        "\n".join(
-                            [
-                                f"color: {c['input_text']};",
-                                f"background: {c['group_bg']};",
-                                f"selection-background-color: {c['selection_bg']};",
-                                f"selection-color: {c['selection_text']};",
-                                "border: none;",
-                                f"border-radius: {radius['menu']}px;",
-                                "outline: 0;",
-                                f"padding: {control['combo_popup_padding']}px;",
-                            ]
-                        ),
-                    ),
-                    block(
-                        "QComboBox QAbstractItemView::item",
-                        (
-                            f"min-height: {control['combo_popup_item_height']}px;\n"
-                            f"padding: 7px {control['horizontal_padding']}px;\n"
-                            "border-radius: 6px;"
-                        ),
-                    ),
-                    block(
-                        "QComboBox QAbstractItemView::item:hover",
-                        f"background: {c['list_hover_bg']};\ncolor: {c['list_hover_text']};",
-                    ),
-                    block(
-                        "QComboBox QAbstractItemView::item:selected",
-                        f"background: {c['list_hover_bg']};\ncolor: {c['list_hover_text']};",
-                    ),
-                    block(
-                        "QCheckBox",
-                        "\n".join(
-                            [
-                                f"color: {c['field_label']};",
-                                "font-weight: 600;",
-                                "spacing: 7px;",
-                            ]
-                        ),
-                    ),
-                    block(
-                        "QCheckBox::indicator",
-                        "\n".join(
-                            [
-                                "width: 14px;",
-                                "height: 14px;",
-                                f"border: 1px solid {c['input_border']};",
-                                "border-radius: 4px;",
-                                f"background: {c['input_bg']};",
-                            ]
-                        ),
-                    ),
-                    block(
-                        "QCheckBox::indicator:checked",
-                        "\n".join(
-                            [
-                                f"background: {c['primary_bg']};",
-                                f"border-color: {c['primary_border']};",
-                            ]
-                        ),
-                    ),
-                    block(
-                        "QListWidget,\nQTableWidget,\nQPlainTextEdit",
-                        "\n".join(
-                            [
-                                f"color: {c['list_text']};",
-                                f"background: {c['list_bg']};",
-                                f"border: 1px solid {c['list_border']};",
-                                "border-radius: 10px;",
-                                "padding: 8px;",
-                                f"selection-background-color: {c['selection_bg']};",
-                                f"selection-color: {c['selection_text']};",
-                            ]
-                        ),
-                    ),
-                    block(
-                        "QTableWidget#queueTable",
-                        f"gridline-color: transparent;\nbackground: {c['list_bg']};",
-                    ),
-                    block(
-                        "QTableWidget::item",
-                        "padding: 4px 6px;\nborder: none;",
-                    ),
-                    block(
-                        "QTableWidget::item:selected",
-                        f"background: {c['selection_bg']};\ncolor: {c['selection_text']};",
-                    ),
-                    block(
-                        "QHeaderView::section",
-                        "\n".join(
-                            [
-                                f"color: {c['field_label']};",
-                                f"background: {c['group_title_bg']};",
-                                "border: none;",
-                                f"border-bottom: 1px solid {c['list_border']};",
-                                "padding: 5px 8px;",
-                                "font-weight: 700;",
-                            ]
-                        ),
-                    ),
-                    block(
-                        "QHeaderView::section:hover",
-                        f"color: {c['list_hover_text']};\nbackground: {c['list_hover_bg']};",
-                    ),
-                    block(
-                        "QTableCornerButton::section",
-                        f"background: {c['group_title_bg']};\nborder: none;",
-                    ),
-                    block(
-                        "QPlainTextEdit#logPanel",
-                        'font-family: "Menlo", "Consolas", monospace;\nfont-size: 12px;\nline-height: 1.4;',
-                    ),
-                    block(
-                        "QPlainTextEdit#transcriptEditor",
-                        'font-family: "Menlo", "Consolas", monospace;\nfont-size: 13px;\nline-height: 1.5;',
-                    ),
-                    block(
-                        "QVideoWidget#videoPreview",
-                        "\n".join(
-                            [
-                                "background: #050709;",
-                                f"border: 1px solid {c['list_border']};",
-                                "border-radius: 8px;",
-                            ]
-                        ),
-                    ),
-                    block(
-                        "QLabel#timeLabel",
-                        f"color: {c['status_text']};\nfont-weight: 650;",
-                    ),
-                    block(
-                        "QLabel#transcriptLabel",
-                        f"color: {c['status_text']};\nfont-weight: 600;",
-                    ),
-                    block(
-                        "QSlider::groove:horizontal",
-                        f"height: 6px;\nbackground: {c['progress_bg']};\nborder-radius: 3px;",
-                    ),
-                    block(
-                        "QSlider::handle:horizontal",
-                        f"width: 14px;\nheight: 14px;\nmargin: -5px 0;\nbackground: {c['primary_bg']};\nborder: 1px solid {c['primary_border']};\nborder-radius: 7px;",
-                    ),
-                    block("QListWidget::item", "border-radius: 7px;\npadding: 5px 7px;\nmargin: 2px;"),
-                    block("QListWidget::item:selected", f"background: {c['selection_bg']};"),
-                    block(
-                        "QDialog#settingsDialog",
-                        "\n".join(
-                            [
-                                f"background: {c['app_bg']};",
-                                f"color: {c['root_text']};",
-                            ]
-                        ),
-                    ),
-                    block(
-                        "QMessageBox",
-                        f"background: {c['group_bg']};",
-                    ),
-                    block(
-                        "QMessageBox QLabel",
-                        f"color: {c['root_text']};\nbackground: transparent;",
-                    ),
-                    block(
-                        "QMessageBox QPushButton",
-                        "min-width: 72px;",
-                    ),
-                    block(
-                        "QFrame#comboPopupFrame",
-                        "\n".join(
-                            [
-                                f"background: {c['group_bg']};",
-                                "border: none;",
-                                f"border-radius: {radius['menu']}px;",
-                            ]
-                        ),
-                    ),
-                    block(
-                        "QListWidget#comboPopupList",
-                        "\n".join(
-                            [
-                                f"color: {c['input_text']};",
-                                f"background: {c['group_bg']};",
-                                "border: none;",
-                                f"border-radius: {radius['menu']}px;",
-                                "outline: 0;",
-                                f"padding: {control['combo_popup_padding']}px;",
-                                f"selection-background-color: {c['list_hover_bg']};",
-                                f"selection-color: {c['list_hover_text']};",
-                            ]
-                        ),
-                    ),
-                    block(
-                        "QListWidget#comboPopupList::item",
-                        (
-                            f"min-height: {control['combo_popup_item_height']}px;\n"
-                            f"padding: 7px {control['horizontal_padding']}px;\n"
-                            "border-radius: 6px;\n"
-                            "border: none;\n"
-                            "outline: 0;\n"
-                            "margin: 0;"
-                        ),
-                    ),
-                    block(
-                        "QListWidget#comboPopupList::item:hover",
-                        f"background: {c['list_hover_bg']};\ncolor: {c['list_hover_text']};",
-                    ),
-                    block(
-                        "QListWidget#comboPopupList::item:selected",
-                        "background: transparent;",
-                    ),
-                    block(
-                        "QProgressBar",
-                        "\n".join(
-                            [
-                                "height: 8px;",
-                                "border: none;",
-                                "border-radius: 4px;",
-                                f"background: {c['progress_bg']};",
-                                "color: transparent;",
-                            ]
-                        ),
-                    ),
-                    block(
-                        "QProgressBar::chunk",
-                        f"border-radius: 4px;\nbackground: {c['progress_chunk']};",
-                    ),
-                    block(
-                        "QSplitter::handle",
-                        f"background: {c['splitter']};\nmargin: 4px 0;\nborder-radius: 2px;",
-                    ),
-                    block("QSplitter::handle:horizontal", "width: 4px;"),
-                    block("QScrollBar:vertical", "background: transparent;\nwidth: 10px;\nmargin: 2px;"),
-                    block(
-                        "QScrollBar::handle:vertical",
-                        f"background: {c['scrollbar']};\nborder-radius: 5px;\nmin-height: 28px;",
-                    ),
-                    block("QScrollBar::add-line:vertical,\nQScrollBar::sub-line:vertical", "height: 0;"),
-                ]
-            )
-        )
+        self._set_video_visible(self.media_player.hasVideo())
+        self.brand.setPixmap(icon("wave", c).pixmap(26, 26))
+        playing = self.media_player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+        for button, name in (
+            (self.browse_btn, "add"), (self.open_output_btn, "folder"), (self.reset_btn, "reset"),
+            (self.remove_batch_btn, "minus"), (self.move_up_btn, "up"), (self.move_down_btn, "down"), (self.clear_batch_btn, "trash"),
+            (self.open_transcript_btn, "folder"), (self.save_transcript_btn, "save"),
+            (self.play_pause_btn, "pause" if playing else "play"), (self.media_stop_btn, "stop"),
+            (self.log_toggle, "down" if self.log_toggle.isChecked() else "right"),
+        ):
+            button.setIcon(icon(name, c))
+        self.refresh_batch_list()
 
 
 def _fit_message_box_buttons(box: QMessageBox) -> None:
@@ -3770,17 +3084,6 @@ def _fit_message_box_buttons(box: QMessageBox) -> None:
     for button in box.buttons():
         text_width = button.fontMetrics().horizontalAdvance(button.text())
         button.setMinimumWidth(text_width + 36)
-
-
-def _hex_to_rgba(hex_color: str, alpha: float) -> str:
-    value = hex_color.lstrip("#")
-    if len(value) == 3:
-        value = "".join(ch * 2 for ch in value)
-    try:
-        r, g, b = (int(value[i : i + 2], 16) for i in (0, 2, 4))
-    except (ValueError, IndexError):
-        return hex_color
-    return f"rgba({r}, {g}, {b}, {alpha})"
 
 
 def _format_bytes(value):

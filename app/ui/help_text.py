@@ -10,7 +10,7 @@ from app.i18n import current_language
 
 MANUAL_EN = """Transcriber-LP Manual:
 
-1) Add one or more audio/video files with 'Add or Drop files here' or by dragging them onto the window: every file goes into the Queue. Files dropped together are added from oldest to newest by date.
+1) Add one or more audio/video files with 'Add files' or by dragging them onto the window: every file goes into the Queue. Files dropped together are added from oldest to newest by date.
 2) Choose the output format: txt, srt or vtt.
 3) Check Current Model. If no model is installed, the app offers to download one or opens Settings.
 4) Optionally set the source language, or leave Auto-detect for automatic detection.
@@ -22,10 +22,10 @@ MANUAL_EN = """Transcriber-LP Manual:
 Queue:
 - The queue is a table with the columns File, Duration, Date and Status: click a header to sort the queue (click again to reverse). Sorting is disabled during a transcription.
 - Reorder the queue manually by dragging rows, with the up/down arrow buttons next to Remove, or from the context menu (Move up / Move down). Manual reordering replaces the column sort and is disabled during a transcription.
-- Files stay in the queue: ▶ running, ✓ done, ✗ failed. They do not disappear after transcription.
+- Files stay in the queue: running, done, failed. They do not disappear after transcription.
 - Use Transcribe queue to transcribe, one after another, every file not yet done into the same output folder.
 - The bar shows the progress (X/Y) and which files are done.
-- The icons at the bottom right: ✓ removes the completed files, the trash can empties the whole queue (Reset queue).
+- Clear done removes completed files. The trash can resets the queue.
 - Retrieve output (or a double click) reopens a completed output in the editor.
 
 Review:
@@ -50,7 +50,7 @@ Notes:
 
 MANUAL_IT = """Manuale di Transcriber-LP:
 
-1) Aggiungi uno o più file audio/video con 'Aggiungi o trascina qui i file' o trascinandoli nella finestra: ogni file entra nella Coda. I file trascinati insieme vengono aggiunti dal più vecchio al più nuovo per data.
+1) Aggiungi uno o più file audio/video con 'Aggiungi file' o trascinandoli nella finestra: ogni file entra nella Coda. I file trascinati insieme vengono aggiunti dal più vecchio al più nuovo per data.
 2) Scegli il formato di output: txt, srt o vtt.
 3) Controlla Modello attuale. Se non c'è un modello, l'app propone il download o apre le Impostazioni.
 4) Facoltativamente imposta la lingua sorgente, oppure lascia Rilevamento automatico.
@@ -62,11 +62,11 @@ MANUAL_IT = """Manuale di Transcriber-LP:
 Coda:
 - La coda è una tabella con le colonne File, Durata, Data e Stato: fai clic su un'intestazione per ordinare la coda (di nuovo per invertire). L'ordinamento è disattivato durante una trascrizione.
 - Riordina manualmente la coda trascinando le righe, con i pulsanti freccia su/giù accanto a Rimuovi, o dal menu contestuale (Sposta su / Sposta giù). Il riordino manuale sostituisce l'ordinamento per colonna ed è disattivato durante una trascrizione.
-- I file restano nella coda: ▶ in corso, ✓ completato, ✗ non riuscito. Non spariscono dopo la trascrizione.
+- I file restano nella coda: in corso, completato, non riuscito. Non spariscono dopo la trascrizione.
 - Usa Trascrivi coda per trascrivere in sequenza, nella stessa cartella di output, tutti i file non ancora completati.
 - La barra mostra l'avanzamento (X/Y) e quali file sono stati completati.
-- Le icone in basso a destra: ✓ rimuove i file completati, il cestino svuota tutta la coda (Svuota coda).
-- Recupera output (o un doppio clic) riapre un output completato nell'editor.
+- Togli completati rimuove i file completati. Il cestino svuota la coda.
+- Apri testo (o un doppio clic) riapre un output completato nell'editor.
 
 Revisione:
 - A fine trascrizione (singola o della coda) la finestra di conferma offre Apri cartella di output per aprire direttamente la cartella dei file generati.

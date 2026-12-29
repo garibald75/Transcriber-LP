@@ -33,13 +33,13 @@ The repository intentionally does not commit runtime binaries, model weights, vi
 ## Features
 
 - drag & drop media input over the whole left panel (single or multiple files at once, added oldest-to-newest by file date), with a highlighted overlay while dragging
-- visible `Add or Drop files here` button that adds one or more files at once
-- unified queue: every loaded file (drag & drop or the `Add or Drop files here` picker) joins one queue and stays there after transcribing
+- visible `Add files` button that adds one or more files at once
+- unified queue: every loaded file (drag & drop or the `Add files` picker) joins one queue and stays there after transcribing
 - sortable queue table with `File`, `Duration`, `Date`, and `Status` columns — click a column header to sort the queue; duration is read in the background via `ffprobe` and cached per item
 - manual queue reordering: drag rows, up/down arrow buttons, or right-click → `Sposta su` / `Sposta giù`
 - right-click a queue item → `Rename...` (IT: `Rinomina...`) to give it a custom display name in the queue (cosmetic only — the file on disk and the transcription output naming are unaffected)
 - right-click a queue item → `File info` (IT: `Informazioni file`) for a details dialog with a built-in preview player (play/pause, ±10s skip, seek, and 1x–2x playback speed) independent from the main preview panel
-- per-file status glyphs in the queue — `○` queued, `▶` running, `✓` done, `✗` failed — so completed files keep a checkmark instead of disappearing
+- translated status labels in the queue, with completed files available for review
 - queue progress shown as `X / Y` with a per-file status line, plus `Clear done` and `Reset queue` (confirmation required) queue controls, also available via right-click → `Reset queue`
 - `Transcribe selected` transcribes only the file selected in the queue; `Transcribe queue` processes every not-yet-done file sequentially and skips files already completed
 - `Reset` button to start a new session: empties the queue and clears the media preview, transcript editor, and progress (saved outputs are untouched)
@@ -72,7 +72,7 @@ Transcriber-LP uses semantic versioning starting at `0.1.0`.
 
 The source of truth is `app/version.py`. macOS bundle metadata is read from that file during PyInstaller builds.
 
-## Screenshot
+## Screenshot (0.9.0)
 
 ![Transcriber-LP night UI](docs/transcriber-lp-screenshot-night.png)
 
@@ -80,7 +80,7 @@ The source of truth is `app/version.py`. macOS bundle metadata is read from that
 
 The app defaults to the light theme. Use `View > Theme > Light` or `View > Theme > Dark` to switch the interface theme at runtime.
 
-The selected theme is stored in the user settings and restored on the next launch. The theme system is palette-driven in `app/ui/main_window.py`, so new themes can be added by defining another entry in `THEME_PALETTES` and exposing it through the theme menu.
+The selected theme is stored in the user settings and restored on the next launch. The [desktop design system](docs/UX.md) defines shared controls, theme tokens and interaction rules.
 
 Interactive controls use explicit hover and focus states. Actions are enabled only when they apply to the current workflow state: transcription requires a selected file and model, the main Stop button appears only during transcription, and media/player actions follow the loaded media state. Dropdown menus highlight the item under the mouse, the media browser control is styled as a button, and the log panel includes a persistent `Auto-scroll` checkbox with a visible checked marker.
 

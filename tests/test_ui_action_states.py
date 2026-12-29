@@ -106,6 +106,40 @@ class UiActionStateTests(unittest.TestCase):
         finally:
             w.current_worker = None
 
+    def test_review_layout_and_theme_changes_preserve_selection(self):
+        w = self.window
+        self._load_queue(2)
+        w._select_queue_row(1)
+        w.batch_items[0]["status"] = "failed"
+        w.resize(1280, 680)
+        w.show()
+        self.app.processEvents()
+        self.assertTrue(w.video_widget.isHidden())
+        self.assertTrue(w.log.isHidden())
+        for theme in ("light", "dark"):
+            w.set_theme(theme, persist=False)
+            self.assertEqual(w.batch_list.currentRow(), 1)
+            self.assertGreater(w.transcript_editor.height(), 250)
+            self.assertEqual(w.batch_list.horizontalScrollBar().maximum(), 0)
+            for button in (w.move_up_btn, w.move_down_btn, w.remove_batch_btn, w.clear_batch_btn):
+                self.assertTrue(button.accessibleName())
+                self.assertFalse(button.icon().isNull())
+        w._set_video_visible(True)
+        self.assertFalse(w.video_widget.isHidden())
+        w._set_video_visible(False)
+        w.log_toggle.click()
+        self.assertTrue(w.log.isVisible())
+        self.assertTrue(w.log_auto_scroll_checkbox.isVisible())
+
+    def test_queue_progress_does_not_change_selection(self):
+        self._load_queue(2)
+        self.window._select_queue_row(0)
+        self.window.batch_index_map = [1]
+        self.window.batch_total = 1
+        self.window.on_batch_item_started(0, Path("file1.mp4"))
+        self.assertEqual(self.window.batch_list.currentRow(), 0)
+        self.assertEqual(self.window.batch_items[1]["status"], "running")
+
     def test_disabled_action_buttons_use_inactive_cursors(self):
         self.assertEqual(self.window.transcribe_btn.cursor().shape(), self.window.stop_btn.cursor().shape())
         self.assertEqual(self.window.transcribe_btn.cursor().shape().name, "ArrowCursor")
@@ -290,7 +324,7 @@ class UiActionStateTests(unittest.TestCase):
         self.window.ensure_default_model_available(force=True)
 
         self.assertEqual(actions, ["settings", ("download", "base")])
-        self.assertIn("Download a model", self.window.progress_label.text())
+        self.assertEqual("No model installed", self.window.progress_label.text())
 
 
 if __name__ == "__main__":

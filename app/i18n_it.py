@@ -25,7 +25,8 @@ IT_TRANSLATIONS: dict[str, str] = {
     "Open-source licenses": "Licenze open source",
     "About Transcriber-LP {version}": "Informazioni su Transcriber-LP {version}",
     # --- Queue panel ----------------------------------------------------------
-    "Add or Drop files here": "Aggiungi o trascina qui i file",
+    "Add files": "Aggiungi file",
+    "Clear done": "Togli completati",
     "Add one or more media files to the queue: pick them, or drag and drop them anywhere on this panel.": (
         "Aggiungi uno o più file multimediali alla coda: selezionali, oppure trascinali in un punto "
         "qualsiasi di questo pannello."
@@ -36,11 +37,6 @@ IT_TRANSLATIONS: dict[str, str] = {
     "Duration": "Durata",
     "Date": "Data",
     "Status": "Stato",
-    "Loaded media files. Click a column header to sort, or drag rows to reorder. "
-    "Completed files stay here with a ✓ checkmark.": (
-        "File multimediali caricati. Fai clic sull'intestazione di una colonna per ordinare, oppure "
-        "trascina le righe per riordinarle. I file completati restano qui con il segno ✓."
-    ),
     "Remove": "Rimuovi",
     "Remove the selected item from the queue.": "Rimuovi dalla coda l'elemento selezionato.",
     "Move the selected file up in the queue. You can also drag rows to reorder.": (
@@ -49,8 +45,8 @@ IT_TRANSLATIONS: dict[str, str] = {
     "Move the selected file down in the queue. You can also drag rows to reorder.": (
         "Sposta in giù nella coda il file selezionato. Puoi anche trascinare le righe per riordinarle."
     ),
-    "Clear done — remove completed (✓) files from the queue.": (
-        "Rimuovi completati — toglie dalla coda i file completati (✓)."
+    "Remove completed files from the queue.": (
+        "Togli dalla coda i file completati."
     ),
     "Reset queue — remove every file from the queue (asks for confirmation).": (
         "Svuota coda — rimuove tutti i file dalla coda (chiede conferma)."
@@ -59,7 +55,7 @@ IT_TRANSLATIONS: dict[str, str] = {
     "Transcribe every not-yet-done file in the queue sequentially.": (
         "Trascrive in sequenza tutti i file della coda non ancora completati."
     ),
-    "Retrieve output": "Recupera output",
+    "Retrieve output": "Apri testo",
     "Open the selected completed output in the transcript editor.": (
         "Apri nell'editor della trascrizione l'output completato selezionato."
     ),
@@ -99,12 +95,10 @@ IT_TRANSLATIONS: dict[str, str] = {
     "Play": "Riproduci",
     "Pause": "Pausa",
     # --- Settings panel -------------------------------------------------------
-    "⚙ Settings": "⚙ Impostazioni",
     "Output format": "Formato di output",
     "Choose the output subtitle/text format for the transcription.": (
         "Scegli il formato di output (sottotitoli o testo) della trascrizione."
     ),
-    "Timestamp output": "Timestamp",
     "Timestamped output": "Output con timestamp",
     "For TXT, add timecodes to each transcript line. SRT and VTT already include timecodes. "
     "Also saves a CSV sidecar.": (
@@ -133,7 +127,6 @@ IT_TRANSLATIONS: dict[str, str] = {
     "Choose whether to keep the original language or translate the transcript into English.": (
         "Scegli se mantenere la lingua originale o tradurre la trascrizione in inglese."
     ),
-    "click here to download a model": "fai clic qui per scaricare un modello",
     # --- Main action buttons --------------------------------------------------
     "Transcribe": "Trascrivi",
     "Transcribe selected": "Trascrivi selezionato",
@@ -174,9 +167,6 @@ IT_TRANSLATIONS: dict[str, str] = {
     "Save changes": "Salva modifiche",
     "Save the corrected transcript back to the loaded file.": (
         "Salva la trascrizione corretta nel file caricato."
-    ),
-    "Completed transcripts open here for quick correction.": (
-        "Le trascrizioni completate si aprono qui per una correzione rapida."
     ),
     "Edit the generated txt, srt, or vtt transcript.": "Modifica la trascrizione txt, srt o vtt generata.",
     "Log": "Log",
@@ -326,9 +316,6 @@ IT_TRANSLATIONS: dict[str, str] = {
     "Download failed: {error}": "Download non riuscito: {error}",
     "Download error": "Errore di download",
     # --- Missing model prompt -------------------------------------------------
-    "Download a model from Settings before transcribing.": (
-        "Scarica un modello dalle Impostazioni prima di trascrivere."
-    ),
     "Model required": "Modello necessario",
     "No transcription model is installed.": "Non è installato nessun modello di trascrizione.",
     "Download {model} ({size}) now, or choose a different model in Settings.": (
