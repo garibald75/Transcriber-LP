@@ -380,6 +380,8 @@ IT_TRANSLATIONS: dict[str, str] = {
     "Transcript loaded: {path}": "Trascrizione caricata: {path}",
     "Missing transcript": "Nessuna trascrizione",
     "Open a transcript before saving.": "Apri una trascrizione prima di salvare.",
+    "Unsaved changes": "Modifiche non salvate",
+    "Save changes to the current transcript?": "Salvare le modifiche alla trascrizione corrente?",
     "Overwrite transcript?": "Sovrascrivere la trascrizione?",
     "Save changes will overwrite the existing transcript file.": (
         "Salva modifiche sovrascriverà il file di trascrizione esistente."

@@ -44,7 +44,7 @@ from PySide6.QtWidgets import (
     QStyledItemDelegate,
     QStyleOptionViewItem,
 )
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import QIODevice, QSaveFile, QUrl
 
 from app.core.command_builder import (
     DEFAULT_ENTROPY_THRESHOLD,
@@ -1273,6 +1273,7 @@ class MainWindow(QMainWindow):
         self.transcript_editor.setMinimumHeight(60)
         self.transcript_editor.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.transcript_editor.setToolTip(_("Edit the generated txt, srt, or vtt transcript."))
+        self.transcript_editor.document().modificationChanged.connect(self._editor_changed)
         editor_layout.addWidget(self.transcript_editor, stretch=1)
         review_splitter.addWidget(editor_box)
 
@@ -1535,6 +1536,8 @@ class MainWindow(QMainWindow):
             self.append_log(_("Workspace reset cancelled."))
             return
 
+        if not self._confirm_editor_change():
+            return
         self._clear_media()
 
         self.batch_items.clear()
@@ -1548,7 +1551,9 @@ class MainWindow(QMainWindow):
 
         self.current_transcript_path = None
         self.transcript_editor.clear()
+        self.transcript_editor.document().setModified(False)
         self.transcript_editor.setEnabled(False)
+        self.transcript_label.setToolTip("")
         self.transcript_label.setText(_("No transcript loaded"))
 
         self.progress.setRange(0, 1)
@@ -1735,7 +1740,7 @@ class MainWindow(QMainWindow):
         self.stop_btn.setEnabled(is_transcribing)
         self.open_output_btn.setEnabled(not is_busy)
         self.open_transcript_btn.setEnabled(not is_busy)
-        self.save_transcript_btn.setEnabled(has_transcript and self.transcript_editor.isEnabled() and not is_busy)
+        self.save_transcript_btn.setEnabled(has_transcript and self.transcript_editor.document().isModified() and not is_busy)
         self.output_combo.setEnabled(not is_busy)
         self.model_combo.setEnabled(not is_busy)
         self.source_language_combo.setEnabled(not is_busy)
@@ -1945,10 +1950,8 @@ class MainWindow(QMainWindow):
                 self, _("Missing output"), _("Output file not found:\n{path}").format(path=output_path)
             )
             return
-        self.selected_file = Path(item["path"])
-        self.load_media(Path(item["path"]))
-        self.load_transcript(output_path)
-        self.append_log(_("Retrieved batch output: {path}").format(path=output_path))
+        if self.load_transcript(output_path):
+            self.append_log(_("Retrieved batch output: {path}").format(path=output_path))
 
     def refresh_models(self) -> None:
         self.model_combo.clear()
@@ -2601,23 +2604,50 @@ class MainWindow(QMainWindow):
         if file_path:
             self.load_transcript(Path(file_path))
 
-    def load_transcript(self, path: Path) -> None:
+    def _editor_changed(self, modified: bool) -> None:
+        if self.current_transcript_path is not None:
+            self.transcript_label.setText(self.current_transcript_path.name + (" *" if modified else ""))
+            self.transcript_label.setToolTip(str(self.current_transcript_path))
+        else:
+            self.transcript_label.setToolTip("")
+        self.sync_action_controls()
+
+    def _confirm_editor_change(self) -> bool:
+        if not self.transcript_editor.document().isModified():
+            return True
+        buttons = QMessageBox.StandardButton
+        choice = QMessageBox.warning(
+            self, _("Unsaved changes"), _("Save changes to the current transcript?"),
+            buttons.Save | buttons.Discard | buttons.Cancel, buttons.Cancel,
+        )
+        if choice == buttons.Save:
+            return self._write_transcript()
+        return choice == buttons.Discard
+
+    def closeEvent(self, event) -> None:
+        if not self._confirm_editor_change():
+            event.ignore()
+            return
+        super().closeEvent(event)
+
+    def load_transcript(self, path: Path) -> bool:
+        if not self._confirm_editor_change():
+            return False
         try:
-            text = path.read_text(encoding="utf-8")
-        except UnicodeDecodeError:
-            text = path.read_text()
-        except Exception as exc:
+            text = path.read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeError) as exc:
             QMessageBox.critical(
                 self, _("Transcript error"), _("Could not open transcript:\n{error}").format(error=exc)
             )
-            return
+            return False
 
         self.current_transcript_path = path
         self.transcript_editor.setPlainText(text)
         self.transcript_editor.setEnabled(True)
-        self.transcript_label.setText(str(path))
+        self.transcript_editor.document().setModified(False)
+        self._editor_changed(False)
         self.append_log(_("Transcript loaded: {path}").format(path=path))
-        self.sync_action_controls()
+        return True
 
     def save_transcript(self) -> None:
         if not self.current_transcript_path:
@@ -2644,16 +2674,29 @@ class MainWindow(QMainWindow):
             self.append_log(_("Transcript save cancelled."))
             return
 
-        try:
-            self.current_transcript_path.write_text(self.transcript_editor.toPlainText(), encoding="utf-8")
-        except Exception as exc:
-            QMessageBox.critical(self, _("Save error"), _("Could not save transcript:\n{error}").format(error=exc))
-            return
+        self._write_transcript()
 
+    def _write_transcript(self) -> bool:
+        if self.current_transcript_path is None:
+            return False
+        target = QSaveFile(str(self.current_transcript_path))
+        try:
+            data = self.transcript_editor.toPlainText().encode("utf-8")
+            if not target.open(QIODevice.OpenModeFlag.WriteOnly):
+                raise OSError(target.errorString())
+            if target.write(data) != len(data) or not target.commit():
+                raise OSError(target.errorString())
+        except (OSError, UnicodeError) as exc:
+            QMessageBox.critical(self, _("Save error"), _("Could not save transcript:\n{error}").format(error=exc))
+            return False
+
+        self.transcript_editor.document().setModified(False)
         self.append_log(_("Transcript saved: {path}").format(path=self.current_transcript_path))
         self.progress_label.setText(
             _("Saved transcript: {name}").format(name=self.current_transcript_path.name)
         )
+
+        return True
 
     def download_model(self, model_key: str) -> None:
         model = MODEL_DEFS.get(model_key)
@@ -3054,6 +3097,8 @@ class MainWindow(QMainWindow):
         return box.clickedButton() is restart_btn
 
     def restart_application(self) -> None:
+        if self.current_worker is not None or not self._confirm_editor_change():
+            return
         command = restart_command()
         if command is None or not launch_detached(command):
             QMessageBox.information(
@@ -3062,6 +3107,7 @@ class MainWindow(QMainWindow):
                 _("Transcriber-LP could not restart automatically. Quit and reopen the app to use the new language."),
             )
             return
+        self.transcript_editor.document().setModified(False)
         self.close()
         app = QApplication.instance()
         if app is not None:

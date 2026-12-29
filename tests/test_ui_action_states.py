@@ -2,6 +2,8 @@ import os
 import sys
 import time
 import unittest
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -9,7 +11,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 CI_LINUX = os.environ.get("GITHUB_ACTIONS") == "true" and sys.platform.startswith("linux")
 
 if not CI_LINUX:
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication, QMessageBox
 
     from app.ui.main_window import MainWindow
 
@@ -178,6 +180,49 @@ class UiActionStateTests(unittest.TestCase):
 
         self.window.move_selected_queue_item(1)
         self.assertEqual(self._queue_names(), ["file0.mp4", "file1.mp4"])
+
+    def test_editor_cancel_save_and_discard(self):
+        with TemporaryDirectory() as tmp:
+            first = Path(tmp) / "first.txt"
+            second = Path(tmp) / "second.txt"
+            first.write_text("first")
+            second.write_text("second")
+            w = self.window
+            self.assertTrue(w.load_transcript(first))
+            w.transcript_editor.insertPlainText("edited ")
+            try:
+                self.assertTrue(w.save_transcript_btn.isEnabled())
+                with patch.object(QMessageBox, "warning", return_value=QMessageBox.StandardButton.Cancel):
+                    self.assertFalse(w.load_transcript(second))
+                    self.assertFalse(w.close())
+                    self.assertEqual(w.current_transcript_path, first)
+                    self.assertEqual(w.transcript_editor.toPlainText(), "edited first")
+                with patch.object(QMessageBox, "warning", return_value=QMessageBox.StandardButton.Save):
+                    self.assertTrue(w.load_transcript(first))
+                self.assertEqual(first.read_text(), "edited first")
+                self.assertEqual(w.transcript_editor.toPlainText(), first.read_text())
+                self.assertFalse(w.save_transcript_btn.isEnabled())
+                w.transcript_editor.insertPlainText("extra ")
+                with patch.object(QMessageBox, "warning", return_value=QMessageBox.StandardButton.Discard):
+                    self.assertTrue(w.load_transcript(second))
+                self.assertEqual(first.read_text(), "edited first")
+                self.assertEqual(w.transcript_editor.toPlainText(), "second")
+            finally:
+                w.transcript_editor.document().setModified(False)
+
+    def test_save_failure_keeps_editor(self):
+        w = self.window
+        with TemporaryDirectory() as tmp:
+            w.current_transcript_path = Path(tmp) / "missing" / "first.txt"
+            w.transcript_editor.setEnabled(True)
+            w.transcript_editor.insertPlainText("edited")
+            try:
+                with patch.object(QMessageBox, "warning", return_value=QMessageBox.StandardButton.Save), \
+                     patch.object(QMessageBox, "critical"):
+                    self.assertFalse(w._confirm_editor_change())
+                    self.assertTrue(w.transcript_editor.document().isModified())
+            finally:
+                w.transcript_editor.document().setModified(False)
 
     def test_reset_workspace_clears_state(self):
         self._load_queue(2)
