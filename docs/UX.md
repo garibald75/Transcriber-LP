@@ -27,3 +27,7 @@ Run the Qt tests in `tests/test_ui_action_states.py` and `tests/test_i18n.py` on
 ## Acceleration
 
 Advanced settings expose **Use GPU (Metal)** on Apple Silicon. Both queue and single-file jobs read the same preference. Reset restores the enabled default. A failed GPU process retries once on CPU with the same audio. Cancellation never starts a retry.
+
+## Transcription progress
+
+The footer reports conversion, model loading and decoding for the active file independently of queue selection. Percentages and estimated time refer to that file. The bar includes completed queue items. A CPU retry restarts only the current file's estimate. Completion requires published output.

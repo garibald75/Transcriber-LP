@@ -8,6 +8,10 @@ on entries no longer used anywhere in the code.
 from __future__ import annotations
 
 IT_TRANSLATIONS: dict[str, str] = {
+    "Converting audio": "Conversione audio",
+    "Loading model": "Caricamento modello",
+    "Loading model on CPU": "Caricamento modello su CPU",
+    "About {time} left": "Circa {time} rimanenti",
     "Metal attempt failed. Retrying on CPU.": "Tentativo con Metal non riuscito. Nuovo tentativo su CPU.",
     "Use GPU (Metal)": "Usa GPU (Metal)",
     # --- Menus --------------------------------------------------------------

@@ -153,6 +153,26 @@ class UiActionStateTests(unittest.TestCase):
         self.assertEqual(self.window.batch_list.currentRow(), 0)
         self.assertEqual(self.window.batch_items[1]["status"], "running")
 
+    def test_queue_and_single_file_progress(self):
+        from app.core.progress import FileProgress
+
+        w = self.window
+        self._load_queue(3)
+        w.current_mode = "batch"
+        w.batch_total = 3
+        w.batch_completed = 1
+        w.on_batch_item_started(1, Path("clip.wav"))
+        w.on_file_progress(FileProgress("decode", 25, 90))
+        self.assertEqual((w.progress.value(), w.progress.maximum()), (125, 300))
+        for value in ("clip.wav", "2/3", "25%", "01:30"):
+            self.assertIn(value, w.progress_label.text())
+        w.on_file_progress(FileProgress("load_cpu"))
+        self.assertEqual(w.progress.value(), 100)
+        self.assertNotIn("01:30", w.progress_label.text())
+        w.current_mode = "single"
+        w.on_file_progress(FileProgress("decode", 40))
+        self.assertEqual((w.progress.value(), w.progress.maximum()), (40, 100))
+
     def test_disabled_action_buttons_use_inactive_cursors(self):
         self.assertEqual(self.window.transcribe_btn.cursor().shape(), self.window.stop_btn.cursor().shape())
         self.assertEqual(self.window.transcribe_btn.cursor().shape().name, "ArrowCursor")

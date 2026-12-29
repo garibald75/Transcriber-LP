@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import csv
 import os
-import re
 import shutil
 import signal
 import subprocess
@@ -19,6 +18,7 @@ from .command_builder import (
     build_whisper_command,
 )
 from .engine_manager import whisper_cli_path
+from .progress import DecodeProgress, FileProgress, SEGMENT_LINE, audio_duration
 from .paths import bundled_bin, outputs_dir, temp_dir
 from app.i18n import _
 
@@ -29,9 +29,6 @@ from app.i18n import _
 # threshold caught it, and produced zero false positives on the same
 # recording's clean segments elsewhere.
 REPETITION_THRESHOLD = 3
-
-_SEGMENT_LINE = re.compile(r"^\[(\d\d:\d\d:\d\d\.\d+) --> (\d\d:\d\d:\d\d\.\d+)\]\s*(.*)$")
-
 
 @dataclass
 class TranscriptionOptions:
@@ -84,7 +81,7 @@ class Transcriber:
         if proc and proc.poll() is None:
             self._terminate_process_group(proc, log_cb, "current")
 
-    def transcribe(self, options: TranscriptionOptions, log_cb=None) -> Path:
+    def transcribe(self, options: TranscriptionOptions, log_cb=None, progress_cb=None) -> Path:
         if self._cancel_requested:
             raise TranscriptionCancelled()
         input_file = Path(options.input_file)
@@ -96,7 +93,7 @@ class Transcriber:
         stem = options.output_name or input_file.stem
         with tempfile.TemporaryDirectory(dir=temp_dir()) as work:
             base = Path(work) / "result"
-            self._decode(options, Path(work) / "audio.wav", base, log_cb)
+            self._decode(options, Path(work) / "audio.wav", base, log_cb, progress_cb)
             if self._cancel_requested:
                 raise TranscriptionCancelled()
             extensions = [options.output_format]
@@ -110,11 +107,13 @@ class Transcriber:
         self._log(log_cb, f"=== TRANSCRIBER END OK === {output_file}")
         return output_file
 
-    def _decode(self, options: TranscriptionOptions, wav_path: Path, out_base: Path, log_cb) -> None:
+    def _decode(self, options: TranscriptionOptions, wav_path: Path, out_base: Path, log_cb, progress_cb=None) -> None:
         input_file = Path(options.input_file)
         self._log(log_cb, "=== TRANSCRIBER START ===")
         self._log_debug(log_cb, input_file, options, wav_path, out_base.parent, out_base)
 
+        if progress_cb:
+            progress_cb(FileProgress("convert"))
         self._run(
             "FFMPEG",
             build_ffmpeg_command(input_file, wav_path, executable=self.ffmpeg_path),
@@ -123,14 +122,14 @@ class Transcriber:
         )
 
         try:
-            whisper_lines = self._recognize(options, wav_path, out_base, options.use_gpu, log_cb)
+            whisper_lines = self._recognize(options, wav_path, out_base, options.use_gpu, log_cb, progress_cb)
         except EngineExitError:
             if not options.use_gpu or self._cancel_requested:
                 raise
             self._log(log_cb, _("Metal attempt failed. Retrying on CPU."))
             for ext in (options.output_format, "csv"):
                 self._output_file(out_base, ext).unlink(missing_ok=True)
-            whisper_lines = self._recognize(options, wav_path, out_base, False, log_cb)
+            whisper_lines = self._recognize(options, wav_path, out_base, False, log_cb, progress_cb)
 
         output_file = self._output_file(out_base, options.output_format)
         self._verify_output_file(output_file)
@@ -153,7 +152,10 @@ class Transcriber:
                 # in the log above.
                 self._append_loop_warnings(output_file, loop_warnings)
 
-    def _recognize(self, options: TranscriptionOptions, wav_path: Path, out_base: Path, use_gpu: bool, log_cb) -> list[str]:
+    def _recognize(
+        self, options: TranscriptionOptions, wav_path: Path, out_base: Path,
+        use_gpu: bool, log_cb, progress_cb,
+    ) -> list[str]:
         whisper_cmd = build_whisper_command(
             Path(options.model_file),
             wav_path,
@@ -171,7 +173,11 @@ class Transcriber:
         )
 
         env = self._build_environment(self.whisper_path.parent)
-        return self._run("WHISPER", whisper_cmd, log_cb, env=env)
+        observer = None
+        if progress_cb:
+            progress_cb(FileProgress("load" if use_gpu else "load_cpu"))
+            observer = DecodeProgress(audio_duration(wav_path), progress_cb).observe
+        return self._run("WHISPER", whisper_cmd, log_cb, env=env, on_line=observer)
 
     @classmethod
     def _publish(cls, base: Path, destination: Path, extensions: list[str]) -> Path:
@@ -202,7 +208,7 @@ class Transcriber:
         """
         segments: list[tuple[str, str, str]] = []
         for line in lines:
-            match = _SEGMENT_LINE.match(line.strip())
+            match = SEGMENT_LINE.match(line.strip())
             if match:
                 start, end, text = match.groups()
                 segments.append((start, end, text.strip().lower()))
@@ -325,7 +331,7 @@ class Transcriber:
         self._log(log_cb, f"wav path: {wav_path}")
         self._log(log_cb, f"out base: {out_base}")
 
-    def _run(self, label: str, cmd: list[str], log_cb=None, env=None) -> list[str]:
+    def _run(self, label: str, cmd: list[str], log_cb=None, env=None, on_line=None) -> list[str]:
         if self._cancel_requested:
             raise TranscriptionCancelled()
 
@@ -352,6 +358,8 @@ class Transcriber:
             if process.stdout is not None:
                 for line in process.stdout:
                     line = line.rstrip()
+                    if on_line:
+                        on_line(line)
                     output_lines.append(line)
                     self._log(log_cb, f"[{label}] {line}")
                     if self._cancel_requested:

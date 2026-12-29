@@ -16,6 +16,7 @@ class WorkerSignals(QObject):
     error = Signal(str)
     finished = Signal(object)
     progress = Signal(int, int)
+    file_progress = Signal(object)
     cancelled = Signal()
     item_started = Signal(int, object)
     item_finished = Signal(int, object)
@@ -62,7 +63,9 @@ class TranscribeWorker(BaseWorker):
         self.signals.log.emit(f"Model: {self.options.model_file}")
         self.signals.log.emit(f"Language: {self.options.language}")
         self.signals.log.emit(f"Output format: {self.options.output_format}")
-        output = self.transcriber.transcribe(self.options, log_cb=self.signals.log.emit)
+        output = self.transcriber.transcribe(
+            self.options, log_cb=self.signals.log.emit, progress_cb=self.signals.file_progress.emit
+        )
         self.signals.log.emit(f"=== TRANSCRIBE WORKER END OK === {output}")
         self.signals.finished.emit((output, self.transcriber.last_loop_warnings))
 
@@ -93,7 +96,9 @@ class BatchTranscribeWorker(BaseWorker):
             self.signals.log.emit(f"Input: {options.input_file}")
 
             try:
-                output = self.transcriber.transcribe(options, log_cb=self.signals.log.emit)
+                output = self.transcriber.transcribe(
+                    options, log_cb=self.signals.log.emit, progress_cb=self.signals.file_progress.emit
+                )
             except TranscriptionCancelled:
                 self.signals.cancelled.emit()
                 return

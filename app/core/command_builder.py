@@ -67,6 +67,7 @@ def build_whisper_command(
         str(wav_path),
         "-of",
         str(out_base),
+        "--print-progress",
         *([] if use_gpu else ["--no-gpu"]),
         # -mc 0: do not condition each segment's decoding on the previous
         # segment's transcribed text. Without this, a degenerate/repeated

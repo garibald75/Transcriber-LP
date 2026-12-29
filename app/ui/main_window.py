@@ -54,6 +54,7 @@ from app.core.command_builder import (
 from app.core.model_manager import DEFAULT_DOWNLOAD_MODEL_KEY, MODEL_DEFS, ModelManager
 from app.core.notices import THIRD_PARTY_NOTICE_TEXT
 from app.core.paths import outputs_dir
+from app.core.progress import FileProgress
 from app.core.transcriber import TranscriptionOptions
 from app.ui.design import DESIGN_TOKENS, THEME_PALETTES, icon, stylesheet
 from app.ui.widgets import DropArea, file_date
@@ -620,6 +621,7 @@ class MainWindow(QMainWindow):
         self.batch_index_map: list[int] = []
         # Active queue sort: (column index, descending) or None for insertion order.
         self.queue_sort: tuple[int, bool] | None = None
+        self._active_filename = ""
         self.batch_total = 0
         self.batch_completed = 0
         self.last_batch_output_dir: Path | None = None
@@ -1368,6 +1370,7 @@ class MainWindow(QMainWindow):
         self.queue_sort = None
         self.batch_list.horizontalHeader().setSortIndicatorShown(False)
         self.batch_index_map = []
+        self._active_filename = ""
         self.batch_total = 0
         self.batch_completed = 0
         self.current_single_index = None
@@ -1645,7 +1648,7 @@ class MainWindow(QMainWindow):
         self.refresh_batch_list()
         self.batch_total = len(options_list)
         self.batch_completed = 0
-        self.progress.setRange(0, self.batch_total)
+        self.progress.setRange(0, self.batch_total * 100)
         self.progress.setValue(0)
         self.progress.setFormat("%v / %m")
         self.progress_label.setText(
@@ -1660,6 +1663,7 @@ class MainWindow(QMainWindow):
             return
         worker.signals.log.connect(self.append_log)
         worker.signals.error.connect(self.on_worker_error)
+        worker.signals.file_progress.connect(self.on_file_progress)
         worker.signals.cancelled.connect(self.on_batch_cancelled)
         worker.signals.item_started.connect(self.on_batch_item_started)
         worker.signals.item_finished.connect(self.on_batch_item_finished)
@@ -1675,8 +1679,34 @@ class MainWindow(QMainWindow):
             return self.batch_index_map[worker_index]
         return worker_index
 
+    def on_file_progress(self, progress: FileProgress) -> None:
+        if self.current_mode not in {"batch", "single"}:
+            return
+        batch = self.current_mode == "batch"
+        total = self.batch_total if batch else 1
+        completed = self.batch_completed if batch else 0
+        self.progress.setRange(0, total * 100)
+        self.progress.setValue(completed * 100 + progress.percent)
+        phase = {
+            "convert": _("Converting audio"),
+            "load": _("Loading model"),
+            "load_cpu": _("Loading model on CPU"),
+            "decode": _("Transcribing"),
+        }[progress.phase]
+        labels = [phase]
+        if batch:
+            labels.append(f"{completed + 1}/{total}")
+        if progress.phase == "decode":
+            labels.append(f"{progress.percent}%")
+            if progress.seconds_left is not None:
+                eta = _format_milliseconds(progress.seconds_left * 1000)
+                labels.append(_("About {time} left").format(time=eta))
+        labels.append(self._active_filename)
+        self.progress_label.setText(" · ".join(labels))
+
     def on_batch_item_started(self, index: int, input_path) -> None:
         actual = self._batch_item_index(index)
+        self._active_filename = Path(input_path).name
         self.batch_items[actual]["status"] = "running"
         self.refresh_batch_list()
         self.progress_label.setText(
@@ -1700,7 +1730,7 @@ class MainWindow(QMainWindow):
         self.batch_items[actual]["error"] = None
         self.batch_items[actual]["loop_warnings"] = loop_warnings
         self.batch_completed += 1
-        self.progress.setValue(self.batch_completed)
+        self.progress.setValue(self.batch_completed * 100)
         self.refresh_batch_list()
         self.progress_label.setText(
             _("Transcribing queue: {done}/{total} done").format(done=self.batch_completed, total=self.batch_total)
@@ -1711,7 +1741,7 @@ class MainWindow(QMainWindow):
         self.batch_items[actual]["status"] = "failed"
         self.batch_items[actual]["error"] = message
         self.batch_completed += 1
-        self.progress.setValue(self.batch_completed)
+        self.progress.setValue(self.batch_completed * 100)
         self.refresh_batch_list()
         self.append_log(
             _("Queue item failed: {path} :: {error}").format(path=self.batch_items[actual]['path'], error=message)
@@ -2212,6 +2242,7 @@ class MainWindow(QMainWindow):
 
         self.progress_label.setText(_("Preparing transcription..."))
 
+        self._active_filename = Path(self.batch_items[row]["path"]).name
         self.current_single_index = row
         item = self.batch_items[row]
         item["status"] = "running"
@@ -2240,6 +2271,7 @@ class MainWindow(QMainWindow):
         worker.signals.log.connect(self.append_log)
         worker.signals.error.connect(self.on_worker_error)
         worker.signals.finished.connect(self.on_transcription_finished)
+        worker.signals.file_progress.connect(self.on_file_progress)
         worker.signals.cancelled.connect(self.on_transcription_cancelled)
         self.current_worker = worker
         self.current_mode = "single"

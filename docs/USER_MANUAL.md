@@ -41,7 +41,7 @@ When several files are dragged in at once, they are added in chronological order
 
 The queue is a table with four columns: **File**, **Duration**, **Date**, and **Status**. Duration is read in the background (via `ffprobe`) and fills in shortly after a file is added. Click any column header to sort the whole queue by that column (click again to reverse the order). You can also reorder the queue manually: drag a row to a new position, use the up/down arrow buttons next to `Remove`, or right-click a row and choose **Sposta su** / **Sposta giù**. Manual reordering replaces any active column sort. Both sorting and reordering are disabled while a transcription is running. The Status column identifies queued, running, completed, failed and cancelled files. Hover over the file name for the source path and any output name.
 
-`Transcribe queue` asks for one output folder, then processes every file that is **not already done** in sequence with the current model, language, translation, and output format settings. Completed files are skipped, so re-running the queue does not redo finished work. The progress bar shows `X / Y` and the status line names the file currently being transcribed and how many are done.
+`Transcribe queue` asks for one output folder, then processes every file that is **not already done** in sequence with the current model, language, translation, and output format settings. Completed files are skipped, so re-running the queue does not redo finished work. The bar tracks the whole queue. The status line shows the current file, its position in the queue, the processing phase and the percentage decoded. The remaining time is an estimate for that file.
 
 Queue controls:
 
