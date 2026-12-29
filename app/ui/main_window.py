@@ -4,15 +4,14 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QItemSelectionModel, QObject, QPoint, QSettings, Qt, QThreadPool, QTimer
-from PySide6.QtGui import QAction, QActionGroup, QColor, QDesktopServices, QDrag, QPainter, QPalette, QPen
+from PySide6.QtCore import QSettings, Qt, QThreadPool, QTimer
+from PySide6.QtGui import QAction, QActionGroup, QColor, QDesktopServices
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QCheckBox,
-    QComboBox,
     QDialog,
     QDoubleSpinBox,
     QFileDialog,
@@ -35,13 +34,9 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QSlider,
     QSplitter,
-    QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
     QWidget,
-    QStyle,
-    QStyledItemDelegate,
-    QStyleOptionViewItem,
 )
 from PySide6.QtCore import QIODevice, QSaveFile, QUrl
 
@@ -56,6 +51,9 @@ from app.core.notices import THIRD_PARTY_NOTICE_TEXT
 from app.core.paths import outputs_dir
 from app.core.progress import FileProgress
 from app.core.transcriber import TranscriptionOptions
+from app.ui.controls import DesignComboBox, QueueTable
+from app.ui.formatting import _batch_output_name, _count_stems, _format_bytes, _format_milliseconds
+from app.ui.preview import QueueItemPreviewDialog
 from app.ui.design import DESIGN_TOKENS, THEME_PALETTES, icon, stylesheet
 from app.ui.widgets import DropArea, file_date
 from app.core import engine_manager
@@ -112,494 +110,6 @@ def _queue_status_label(status: str, default: str | None = None) -> str:
 def _model_source_label(source: str) -> str:
     label = MODEL_SOURCE_LABEL.get(source)
     return _(label) if label is not None else source
-
-
-class ComboPopupHoverFilter(QObject):
-    def __init__(self, view) -> None:
-        super().__init__(view)
-        self.view = view
-
-    def eventFilter(self, watched, event) -> bool:
-        if event.type() == QEvent.Type.MouseMove:
-            position = event.position().toPoint() if hasattr(event, "position") else event.pos()
-            index = self.view.indexAt(position)
-            if index.isValid():
-                self.view.setCurrentIndex(index)
-                selection_model = self.view.selectionModel()
-                if selection_model is not None:
-                    selection_model.select(
-                        index,
-                        QItemSelectionModel.SelectionFlag.ClearAndSelect
-                        | QItemSelectionModel.SelectionFlag.Rows,
-                    )
-                self.view.viewport().update()
-        return super().eventFilter(watched, event)
-
-
-class ComboItemDelegate(QStyledItemDelegate):
-    def __init__(self, parent=None) -> None:
-        super().__init__(parent)
-        self.hover_bg = "#243f51"
-        self.hover_text = "#ffffff"
-        self.text = "#142536"
-
-    def set_colors(self, *, hover_bg: str, hover_text: str, text: str) -> None:
-        self.hover_bg = hover_bg
-        self.hover_text = hover_text
-        self.text = text
-
-    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index) -> None:
-        opt = QStyleOptionViewItem(option)
-        self.initStyleOption(opt, index)
-        is_hovered = bool(
-            opt.state
-            & (QStyle.StateFlag.State_MouseOver | QStyle.StateFlag.State_Selected)
-        )
-
-        if is_hovered:
-            painter.save()
-            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(self.hover_bg))
-            painter.drawRoundedRect(opt.rect.adjusted(2, 1, -2, -1), 6, 6)
-            painter.restore()
-            opt.palette.setColor(QPalette.ColorRole.Text, QColor(self.hover_text))
-            opt.palette.setColor(QPalette.ColorRole.HighlightedText, QColor(self.hover_text))
-            opt.state &= ~QStyle.StateFlag.State_MouseOver
-            opt.state &= ~QStyle.StateFlag.State_Selected
-        else:
-            opt.palette.setColor(QPalette.ColorRole.Text, QColor(self.text))
-
-        super().paint(painter, opt, index)
-
-
-class ComboPopupListDelegate(QStyledItemDelegate):
-    def __init__(self, parent=None) -> None:
-        super().__init__(parent)
-        self.hover_bg = "#c8eadf"
-        self.hover_text = "#102131"
-        self.text = "#142536"
-        self.check = "#0aa37f"
-
-    def set_colors(self, *, hover_bg: str, hover_text: str, text: str, check: str) -> None:
-        self.hover_bg = hover_bg
-        self.hover_text = hover_text
-        self.text = text
-        self.check = check
-
-    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index) -> None:
-        opt = QStyleOptionViewItem(option)
-        self.initStyleOption(opt, index)
-        is_hovered = bool(opt.state & (QStyle.StateFlag.State_MouseOver | QStyle.StateFlag.State_Selected))
-        is_current = bool(index.data(Qt.ItemDataRole.UserRole + 1))
-
-        painter.save()
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(Qt.PenStyle.NoPen)
-
-        item_rect = opt.rect.adjusted(4, 3, -4, -3)
-        if is_hovered:
-            painter.setBrush(QColor(self.hover_bg))
-            painter.drawRoundedRect(item_rect, 8, 8)
-
-        painter.setPen(QColor(self.hover_text if is_hovered else self.text))
-        text_rect = opt.rect.adjusted(16, 0, -44, 0)
-        painter.drawText(text_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, opt.text)
-
-        if is_current:
-            center_y = opt.rect.center().y()
-            start_x = opt.rect.right() - 28
-            painter.setPen(
-                QPen(
-                    QColor(self.check),
-                    2,
-                    Qt.PenStyle.SolidLine,
-                    Qt.PenCapStyle.RoundCap,
-                    Qt.PenJoinStyle.RoundJoin,
-                )
-            )
-            painter.drawLine(start_x, center_y, start_x + 5, center_y + 5)
-            painter.drawLine(start_x + 5, center_y + 5, start_x + 14, center_y - 5)
-
-        painter.restore()
-
-    def sizeHint(self, option: QStyleOptionViewItem, index):
-        size = super().sizeHint(option, index)
-        size.setHeight(DESIGN_TOKENS["control"]["combo_popup_item_height"] + 14)
-        return size
-
-
-class DesignComboBox(QComboBox):
-    def __init__(self, parent=None) -> None:
-        super().__init__(parent)
-        self.empty_click_handler = None
-        self._popup_frame = None
-        self._popup_list = None
-        self._popup_delegate = None
-        self._popup_open = False
-
-    def mousePressEvent(self, event) -> None:
-        if self.currentData() is None and self.empty_click_handler is not None:
-            self.empty_click_handler()
-            return
-        super().mousePressEvent(event)
-
-    def showPopup(self) -> None:
-        if self.currentData() is None and self.empty_click_handler is not None:
-            self.empty_click_handler()
-            return
-        if self.count() == 0:
-            return
-
-        frame = self._ensure_popup_frame()
-        popup_list = self._popup_list
-        popup_list.clear()
-        current_index = self.currentIndex()
-        for row in range(self.count()):
-            item = QListWidgetItem(self.itemText(row))
-            item.setData(Qt.ItemDataRole.UserRole, row)
-            item.setData(Qt.ItemDataRole.UserRole + 1, row == current_index)
-            popup_list.addItem(item)
-        popup_list.setCurrentRow(current_index)
-        item_height = DESIGN_TOKENS["control"]["combo_popup_item_height"] + 14
-        visible_rows = min(self.count(), self.maxVisibleItems())
-        popup_height = max(1, visible_rows) * item_height + DESIGN_TOKENS["control"]["combo_popup_padding"] * 2
-
-        width = max(self.width(), self.minimumWidth())
-        below_left = self.mapToGlobal(self.rect().bottomLeft())
-        above_left = self.mapToGlobal(self.rect().topLeft())
-        screen = self.screen()
-        avail = screen.availableGeometry() if screen is not None else None
-
-        if avail is not None:
-            # Never taller than the screen, and flip above the combo when there is
-            # not enough room below — otherwise the popup gets clipped off-screen.
-            popup_height = min(popup_height, avail.height() - 16)
-            space_below = avail.bottom() - below_left.y()
-            space_above = above_left.y() - avail.top()
-            if popup_height <= space_below or space_below >= space_above:
-                pos_y = min(below_left.y(), avail.bottom() - popup_height)
-            else:
-                pos_y = max(avail.top(), above_left.y() - popup_height)
-            pos_x = max(avail.left(), min(below_left.x(), avail.right() - width))
-        else:
-            pos_x, pos_y = below_left.x(), below_left.y()
-
-        frame.resize(width, popup_height)
-        frame.setStyleSheet(self.window().styleSheet())
-        frame.move(pos_x, pos_y)
-        frame.show()
-        frame.raise_()
-        popup_list.setFocus()
-        self._popup_open = True
-        self.update()
-
-    def hidePopup(self) -> None:
-        if self._popup_frame is not None:
-            self._popup_frame.hide()
-        self._popup_open = False
-        self.update()
-        super().hidePopup()
-
-    def eventFilter(self, watched, event) -> bool:
-        if watched is self._popup_frame and event.type() == QEvent.Type.Hide:
-            self._popup_open = False
-            self.update()
-        return super().eventFilter(watched, event)
-
-    def _ensure_popup_frame(self) -> QFrame:
-        if self._popup_frame is not None and self._popup_list is not None:
-            return self._popup_frame
-
-        frame = QFrame(self.window(), Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint)
-        frame.setObjectName("comboPopupFrame")
-        frame.setFrameShape(QFrame.Shape.NoFrame)
-        frame.setLineWidth(0)
-        frame.setMidLineWidth(0)
-        frame.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        frame.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        frame.installEventFilter(self)
-        layout = QVBoxLayout(frame)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-
-        popup_list = QListWidget(frame)
-        popup_list.setObjectName("comboPopupList")
-        popup_list.setFrameShape(QFrame.Shape.NoFrame)
-        popup_list.setLineWidth(0)
-        popup_list.setMidLineWidth(0)
-        popup_list.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        popup_list.setMouseTracking(True)
-        popup_list.viewport().setMouseTracking(True)
-        popup_list.viewport().setAttribute(Qt.WidgetAttribute.WA_Hover, True)
-        popup_list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        popup_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        popup_list.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
-        popup_delegate = ComboPopupListDelegate(popup_list)
-        popup_list.setItemDelegate(popup_delegate)
-        popup_list.itemClicked.connect(self._select_popup_item)
-        popup_list.itemActivated.connect(self._select_popup_item)
-        layout.addWidget(popup_list)
-
-        self._popup_frame = frame
-        self._popup_list = popup_list
-        self._popup_delegate = popup_delegate
-        return frame
-
-    def _select_popup_item(self, item: QListWidgetItem) -> None:
-        row = item.data(Qt.ItemDataRole.UserRole)
-        if row is not None:
-            self.setCurrentIndex(int(row))
-        self.hidePopup()
-
-    def paintEvent(self, event) -> None:
-        super().paintEvent(event)
-
-        color = QColor(str(self.property("chevronColor") or "#1cc79a"))
-        rect = self.rect()
-        center_y = rect.center().y()
-        start_x = rect.right() - 24
-
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QPen(color, 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-        if self._popup_open:
-            painter.drawLine(start_x, center_y + 2, start_x + 5, center_y - 3)
-            painter.drawLine(start_x + 5, center_y - 3, start_x + 10, center_y + 2)
-        else:
-            painter.drawLine(start_x, center_y - 2, start_x + 5, center_y + 3)
-            painter.drawLine(start_x + 5, center_y + 3, start_x + 10, center_y - 2)
-
-
-class QueueTable(QTableWidget):
-    """Queue table whose rows can be reordered by dragging.
-
-    Only drags that start inside the table are treated as row moves; external
-    file drags are ignored so they keep bubbling up to the surrounding
-    DropArea panel, which stays the single drop target for adding files.
-    """
-
-    def __init__(self, rows: int, columns: int, parent=None) -> None:
-        super().__init__(rows, columns, parent)
-        self.row_move_handler = None
-        self._drag_source_row = -1
-        self.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
-        self.setDragDropOverwriteMode(False)
-        self.setDropIndicatorShown(True)
-
-    def dragEnterEvent(self, event) -> None:
-        if event.source() is self:
-            super().dragEnterEvent(event)
-        else:
-            event.ignore()
-
-    def dragMoveEvent(self, event) -> None:
-        if event.source() is self:
-            super().dragMoveEvent(event)
-        else:
-            event.ignore()
-
-    def startDrag(self, supportedActions) -> None:
-        # Run the drag ourselves instead of delegating to
-        # QAbstractItemView.startDrag(): its private implementation removes the
-        # dragged row whenever QDrag.exec() reports back a MoveAction, and on
-        # macOS that report doesn't reliably match the CopyAction dropEvent()
-        # requests — so the row could still vanish even though the drop handler
-        # never asked for a move. Never calling into that base implementation
-        # means the removal code path can never run. The dragged row is also
-        # captured here (rather than read from currentRow() in dropEvent) so a
-        # selection change mid-drag can't cause the wrong row to be moved.
-        row = self.currentRow()
-        if row < 0:
-            return
-        indexes = self.selectedIndexes()
-        if not indexes:
-            return
-        mime_data = self.model().mimeData(indexes)
-        if mime_data is None:
-            return
-        self._drag_source_row = row
-        first_rect = self.visualRect(self.model().index(row, 0))
-        last_rect = self.visualRect(self.model().index(row, self.columnCount() - 1))
-        row_rect = first_rect.united(last_rect)
-        drag = QDrag(self)
-        drag.setMimeData(mime_data)
-        if row_rect.isValid():
-            drag.setPixmap(self.viewport().grab(row_rect))
-            drag.setHotSpot(QPoint(row_rect.width() // 2, row_rect.height() // 2))
-        drag.exec(Qt.DropAction.CopyAction)
-
-    def dropEvent(self, event) -> None:
-        if event.source() is not self:
-            event.ignore()
-            return
-        source = self._drag_source_row if self._drag_source_row >= 0 else self.currentRow()
-        index = self.indexAt(event.position().toPoint())
-        if index.isValid():
-            target = index.row()
-            if self.dropIndicatorPosition() == QAbstractItemView.DropIndicatorPosition.BelowItem:
-                target += 1
-        else:
-            # Dropped on the empty area below the rows: move to the end.
-            target = self.rowCount()
-        event.setDropAction(Qt.DropAction.CopyAction)
-        event.accept()
-        self._drag_source_row = -1
-        if self.row_move_handler is not None:
-            # Defer the reorder until the drag machinery has fully unwound, so
-            # the table is never mutated in the middle of Qt's own drop handling.
-            handler = self.row_move_handler
-            QTimer.singleShot(0, lambda: handler(source, target))
-
-
-class QueueItemPreviewDialog(QDialog):
-    """File details plus a self-contained media player for one queue item.
-
-    Uses its own QMediaPlayer/QVideoWidget rather than the main window's
-    preview panel, so opening this dialog never disturbs playback already in
-    progress in the main window.
-    """
-
-    PLAYBACK_RATES = [1.0, 1.25, 1.5, 1.75, 2.0]
-
-    def __init__(self, parent, title: str, detail_lines: list[str], media_path: Path | None) -> None:
-        super().__init__(parent)
-        self.setWindowTitle(title)
-        self.setMinimumWidth(520)
-        self.colors = THEME_PALETTES[parent.theme_name]
-        self.media_player: QMediaPlayer | None = None
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(18, 18, 18, 18)
-        layout.setSpacing(12)
-
-        info_label = QLabel("\n".join(detail_lines))
-        info_label.setWordWrap(True)
-        info_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        layout.addWidget(info_label)
-
-        can_preview = media_path is not None and media_path.exists()
-        if can_preview:
-            self.video_widget = QVideoWidget()
-            self.video_widget.setMinimumHeight(220)
-            self.video_widget.hide()
-            self.video_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-            layout.addWidget(self.video_widget, stretch=1)
-
-            controls_row = QHBoxLayout()
-            controls_row.setSpacing(8)
-
-            self.rewind_btn = QPushButton()
-            self.rewind_btn.setProperty("role", "secondary")
-            self.rewind_btn.setIcon(icon("back", self.colors))
-            self.rewind_btn.setToolTip(_("Rewind 10 seconds."))
-            self.rewind_btn.clicked.connect(lambda: self._seek_relative(-10000))
-            controls_row.addWidget(self.rewind_btn)
-
-            self.play_pause_btn = QPushButton(_("Play"))
-            self.play_pause_btn.setProperty("role", "secondary")
-            self.play_pause_btn.setIcon(icon("play", self.colors))
-            self.play_pause_btn.clicked.connect(self._toggle_playback)
-            controls_row.addWidget(self.play_pause_btn)
-
-            self.forward_btn = QPushButton()
-            self.forward_btn.setProperty("role", "secondary")
-            self.forward_btn.setIcon(icon("forward", self.colors))
-            self.forward_btn.setToolTip(_("Fast-forward 10 seconds."))
-            self.forward_btn.clicked.connect(lambda: self._seek_relative(10000))
-            controls_row.addWidget(self.forward_btn)
-
-            self.position_label = QLabel("00:00")
-            self.position_label.setObjectName("timeLabel")
-            controls_row.addWidget(self.position_label)
-
-            self.media_slider = QSlider(Qt.Orientation.Horizontal)
-            self.media_slider.setRange(0, 0)
-            self.media_slider.sliderMoved.connect(self._seek_absolute)
-            self.media_slider.setToolTip(_("Jump to a specific point in the media."))
-            controls_row.addWidget(self.media_slider, stretch=1)
-
-            self.duration_label = QLabel("00:00")
-            self.duration_label.setObjectName("timeLabel")
-            controls_row.addWidget(self.duration_label)
-
-            self.speed_combo = QComboBox()
-            for rate in self.PLAYBACK_RATES:
-                self.speed_combo.addItem(f"{rate:g}x", rate)
-            self.speed_combo.setToolTip(_("Playback speed."))
-            self.speed_combo.currentIndexChanged.connect(self._on_speed_changed)
-            controls_row.addWidget(self.speed_combo)
-
-            layout.addLayout(controls_row)
-
-            self.audio_output = QAudioOutput(self)
-            self.media_player = QMediaPlayer(self)
-            self.media_player.setAudioOutput(self.audio_output)
-            self.media_player.setVideoOutput(self.video_widget)
-            self.media_player.hasVideoChanged.connect(self.video_widget.setVisible)
-            self.media_player.durationChanged.connect(self._on_duration_changed)
-            self.media_player.positionChanged.connect(self._on_position_changed)
-            self.media_player.playbackStateChanged.connect(self._on_playback_state_changed)
-            self.media_player.errorOccurred.connect(self._on_media_error)
-            self.media_player.setSource(QUrl.fromLocalFile(str(media_path)))
-        elif media_path is not None:
-            missing_label = QLabel(_("File not found: preview unavailable."))
-            missing_label.setWordWrap(True)
-            layout.addWidget(missing_label)
-
-        button_row = QHBoxLayout()
-        button_row.addStretch(1)
-        close_btn = QPushButton(_("Close"))
-        close_btn.setProperty("role", "primary")
-        close_btn.clicked.connect(self.accept)
-        button_row.addWidget(close_btn)
-        layout.addLayout(button_row)
-
-    def _toggle_playback(self) -> None:
-        if self.media_player is None:
-            return
-        if self.media_player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
-            self.media_player.pause()
-        else:
-            self.media_player.play()
-
-    def _seek_relative(self, offset_ms: int) -> None:
-        if self.media_player is None:
-            return
-        new_position = max(0, min(self.media_player.duration(), self.media_player.position() + offset_ms))
-        self.media_player.setPosition(new_position)
-
-    def _seek_absolute(self, position: int) -> None:
-        if self.media_player is not None:
-            self.media_player.setPosition(position)
-
-    def _on_speed_changed(self, index: int) -> None:
-        if self.media_player is not None:
-            self.media_player.setPlaybackRate(self.speed_combo.itemData(index))
-
-    def _on_duration_changed(self, duration: int) -> None:
-        self.media_slider.setRange(0, max(0, duration))
-        self.duration_label.setText(_format_milliseconds(duration))
-
-    def _on_position_changed(self, position: int) -> None:
-        if not self.media_slider.isSliderDown():
-            self.media_slider.setValue(position)
-        self.position_label.setText(_format_milliseconds(position))
-
-    def _on_playback_state_changed(self, state) -> None:
-        is_playing = state == QMediaPlayer.PlaybackState.PlayingState
-        self.play_pause_btn.setText(_("Pause") if is_playing else _("Play"))
-        self.play_pause_btn.setIcon(icon("pause" if is_playing else "play", self.colors))
-
-    def _on_media_error(self, error, message: str) -> None:
-        if error == QMediaPlayer.Error.NoError or not message:
-            return
-        self.position_label.setToolTip(message)
-
-    def closeEvent(self, event) -> None:
-        if self.media_player is not None:
-            self.media_player.stop()
-        super().closeEvent(event)
 
 
 class MainWindow(QMainWindow):
@@ -921,14 +431,12 @@ class MainWindow(QMainWindow):
         self.target_language_combo.addItem(_("Keep original language"), "as_source")
         self.target_language_combo.addItem(_("Translate to English"), "english")
         self.target_language_combo.setToolTip(_("Choose whether to keep the original language or translate the transcript into English."))
-        self.styled_combos = []
-        for combo in (
+        self.styled_combos = (
             self.output_combo,
             self.model_combo,
             self.source_language_combo,
             self.target_language_combo,
-        ):
-            self._configure_combo(combo)
+        )
 
         add_settings_row(_("Current Model"), self.model_combo)
         add_settings_row(_("Source language"), self.source_language_combo)
@@ -3114,34 +2622,6 @@ class MainWindow(QMainWindow):
         except (TypeError, ValueError):
             return default
 
-    def _configure_combo(self, combo: QComboBox) -> None:
-        control = DESIGN_TOKENS["control"]
-        combo.setCursor(Qt.CursorShape.PointingHandCursor)
-        combo.setMinimumHeight(control["min_height"])
-        combo.setMinimumWidth(control["combo_min_width"])
-        combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        combo.setMaxVisibleItems(10)
-        combo.setFrame(False)
-        combo.view().setCursor(Qt.CursorShape.PointingHandCursor)
-        combo.view().setMouseTracking(True)
-        combo.view().viewport().setMouseTracking(True)
-        combo.view().viewport().setAttribute(Qt.WidgetAttribute.WA_Hover, True)
-        combo.view().setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        combo.view().setFrameShape(QFrame.Shape.NoFrame)
-        combo.view().setLineWidth(0)
-        combo.view().setMidLineWidth(0)
-        combo.view().setUniformItemSizes(True)
-        combo.view().setMinimumWidth(control["combo_min_width"])
-        combo.view().entered.connect(combo.view().setCurrentIndex)
-        hover_filter = ComboPopupHoverFilter(combo.view())
-        combo.view().viewport().installEventFilter(hover_filter)
-        combo._transcriber_hover_filter = hover_filter
-        combo.view().setItemDelegate(ComboItemDelegate(combo.view()))
-        if combo not in getattr(self, "styled_combos", []):
-            self.styled_combos.append(combo)
-        if hasattr(combo.view(), "setSpacing"):
-            combo.view().setSpacing(2)
-
     def _set_download_controls_enabled(self, enabled: bool) -> None:
         if enabled:
             self._pausing = False
@@ -3173,33 +2653,11 @@ class MainWindow(QMainWindow):
         if hasattr(self, "dark_theme_action"):
             self.dark_theme_action.setChecked(self.theme_name == "dark")
 
-    def _sync_combo_item_delegates(self, colors: dict[str, str]) -> None:
-        for combo in getattr(self, "styled_combos", []):
-            combo.setProperty("chevronColor", colors["accent"])
-            combo.update()
-            delegate = combo.view().itemDelegate()
-            if isinstance(delegate, ComboItemDelegate):
-                delegate.set_colors(
-                    hover_bg=colors["selection"],
-                    hover_text=colors["ink"],
-                    text=colors["ink"],
-                )
-                combo.view().viewport().update()
-            popup_delegate = getattr(combo, "_popup_delegate", None)
-            if isinstance(popup_delegate, ComboPopupListDelegate):
-                popup_delegate.set_colors(
-                    hover_bg=colors["selection"],
-                    hover_text=colors["ink"],
-                    text=colors["ink"],
-                    check=colors["accent"],
-                )
-                if getattr(combo, "_popup_list", None) is not None:
-                    combo._popup_list.viewport().update()
-
     def _apply_theme(self) -> None:
         c = THEME_PALETTES[self.theme_name]
         self.setStyleSheet(stylesheet(c))
-        self._sync_combo_item_delegates(c)
+        for combo in self.styled_combos:
+            combo.set_colors(c)
         self._set_video_visible(self.media_player.hasVideo())
         self.brand.setPixmap(icon("wave", c).pixmap(26, 26))
         playing = self.media_player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
@@ -3224,36 +2682,3 @@ def _fit_message_box_buttons(box: QMessageBox) -> None:
     for button in box.buttons():
         text_width = button.fontMetrics().horizontalAdvance(button.text())
         button.setMinimumWidth(text_width + 36)
-
-
-def _format_bytes(value):
-    size = float(value or 0)
-    units = ["B", "KiB", "MiB", "GiB"]
-    for unit in units:
-        if size < 1024 or unit == units[-1]:
-            if unit == "B":
-                return f"{int(size)} {unit}"
-            return f"{size:.1f} {unit}"
-        size /= 1024
-
-
-def _format_milliseconds(value: int) -> str:
-    total_seconds = max(0, int(value / 1000))
-    hours, remainder = divmod(total_seconds, 3600)
-    minutes, seconds = divmod(remainder, 60)
-    if hours:
-        return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
-    return f"{minutes:02d}:{seconds:02d}"
-
-
-def _count_stems(paths: list[Path]) -> dict[str, int]:
-    counts: dict[str, int] = {}
-    for path in paths:
-        counts[path.stem] = counts.get(path.stem, 0) + 1
-    return counts
-
-
-def _batch_output_name(path: Path, index: int, stem_counts: dict[str, int]) -> str | None:
-    if stem_counts.get(path.stem, 0) <= 1:
-        return None
-    return f"{path.stem}_{index + 1:02d}"

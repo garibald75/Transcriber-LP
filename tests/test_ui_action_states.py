@@ -153,6 +153,16 @@ class UiActionStateTests(unittest.TestCase):
         self.assertEqual(self.window.batch_list.currentRow(), 0)
         self.assertEqual(self.window.batch_items[1]["status"], "running")
 
+    def test_first_popup_uses_active_palette(self):
+        from app.ui.design import THEME_PALETTES
+
+        for theme in ("dark", "light"):
+            self.window.set_theme(theme, persist=False)
+            for combo in self.window.styled_combos:
+                combo._ensure_popup_frame()
+                self.assertEqual(combo._popup_delegate.text, THEME_PALETTES[theme]["ink"])
+                self.assertEqual(combo._popup_delegate.check, THEME_PALETTES[theme]["accent"])
+
     def test_queue_and_single_file_progress(self):
         from app.core.progress import FileProgress
 

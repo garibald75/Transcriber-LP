@@ -5,9 +5,9 @@
 | Level | Implementation | Contract |
 |---|---|---|
 | Foundations | `app/ui/design.py` | Theme colors, dimensions, typography and vector icons |
-| Atoms | Qt buttons, checkboxes, sliders and text fields | Native keyboard behavior, visible focus, accessible names for icon actions |
+| Atoms | Qt buttons, checkboxes, sliders, text fields and DesignComboBox in `app/ui/controls.py` | Native keyboard behavior, visible focus, accessible names for icon actions |
 | Molecules | Queue toolbar, settings rows and playback controls | Stable positions, label buddies and unavailable actions disabled |
-| Organisms | QueueTable, DropArea, player and transcript editor | Each selection identifies a single source. Playback and review stay independent of batch progress. |
+| Organisms | QueueTable, DropArea, player, transcript editor and `app/ui/preview.py` | Each selection identifies a single source. Playback and review stay independent of batch progress. |
 | Template | Desktop split view | Queue and settings on the left, playback and editor on the right, collapsible log below |
 | Page | MainWindow | One primary action for the selected file. Separate batch command and shared Stop. |
 
@@ -16,7 +16,7 @@
 - The toolbar adds files, opens the output folder and resets the workspace. Use Cmd+O and Cmd+S on macOS, Ctrl+O and Ctrl+S elsewhere.
 - Keep the selected source after sorting or removing other files. Emptying the queue clears playback and disables transcription.
 - Display the translated state on each row. Changing the theme preserves selection and refreshes the status colors.
-- Reserve a video surface only for video. The editor uses the remaining height. The log starts closed.
+- Reserve a video surface only for video. The editor uses the remaining height. Dropdowns use the current palette from their first opening, including playback speed in the file preview. The log starts closed.
 - An asterisk marks unsaved edits. Save, Discard and Cancel protect transitions between documents, workspace reset, restart and close. A failed save keeps the document open.
 - A transcription and its optional CSV share a stem. If a target exists, both use the next available suffix.
 
