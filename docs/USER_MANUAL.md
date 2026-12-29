@@ -156,6 +156,8 @@ Use `Settings > Model downloads...` to download supported `whisper.cpp` models i
 
 The main panel shows only `Current Model`. If no model is installed, the app prompts you to download the Base model or open Settings to choose another model. The selector also shows `No model installed`; clicking it opens Settings. Downloads are saved outside the app bundle and accepted only after checksum verification.
 
+**Pause download** keeps the partial file. Select the same model again to resume, or repeat the update check for a paused update. If the server ignores the range request, the transfer restarts. The installed model stays in place until the replacement passes verification.
+
 Only models with a checksum are enabled for in-app download. Models without a checksum must be installed manually after their provenance is verified.
 
 **Model updates.** Shortly after launch (and via `Settings > Check for model updates...`), the app checks a checksummed model catalog for a newer published version of any model you have installed. If one is found, it asks for your consent and then re-downloads and verifies the model. Every model download is verified by checksum before it is used. See [ENGINE_UPDATES.md](ENGINE_UPDATES.md) for how the catalog is kept up to date.

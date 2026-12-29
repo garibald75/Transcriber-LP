@@ -177,6 +177,32 @@ class UiActionStateTests(unittest.TestCase):
         self.assertEqual(self.window.transcribe_btn.cursor().shape(), self.window.stop_btn.cursor().shape())
         self.assertEqual(self.window.transcribe_btn.cursor().shape().name, "ArrowCursor")
 
+    def test_model_pause_handles_both_transfer_modes(self):
+        w = self.window
+        w._ensure_model_settings_dialog()
+        self.assertFalse(w.pause_download_btn.isEnabled())
+        for mode in ("download", "modeldl"):
+            w.current_mode = mode
+            w.current_worker = Mock()
+            w.sync_action_controls()
+            self.assertTrue(w.pause_download_btn.isEnabled())
+            self.assertFalse(w.stop_btn.isEnabled())
+            w.pause_download_btn.click()
+            w.current_worker.cancel.assert_called_once()
+            self.assertFalse(w.pause_download_btn.isEnabled())
+            w.on_download_paused()
+            self.assertTrue(w.download_base_btn.isEnabled())
+            self.assertIsNone(w.current_worker)
+            self.assertEqual(w.model_download_status_label.text(), "Download paused")
+
+    def test_model_update_accepts_large_byte_counts(self):
+        from app.ui.workers import WorkerSignals
+
+        signals = WorkerSignals()
+        signals.progress.connect(self.window.on_model_update_progress)
+        signals.progress.emit(3_000_000_000, 4_000_000_000)
+        self.assertEqual(self.window.progress.value(), 75)
+
     def test_download_progress_updates_settings_dialog_only(self):
         self.window.show_model_settings()
         main_status = self.window.progress_label.text()

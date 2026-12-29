@@ -31,3 +31,7 @@ Advanced settings expose **Use GPU (Metal)** on Apple Silicon. Both queue and si
 ## Transcription progress
 
 The footer reports conversion, model loading and decoding for the active file independently of queue selection. Percentages and estimated time refer to that file. The bar includes completed queue items. A CPU retry restarts only the current file's estimate. Completion requires published output.
+
+## Model transfers
+
+New downloads and updates share **Pause download** in model settings. The command is disabled while idle and after a pause request. Closing the app during a transfer offers to pause first. The main transcription Stop command remains independent. Completion follows checksum verification.

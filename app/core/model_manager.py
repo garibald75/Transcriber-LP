@@ -7,6 +7,7 @@ from pathlib import Path
 
 import requests
 
+from .downloads import check_cancelled, download_to_part
 from .paths import bundled_models_dir, models_dir
 from app.i18n import _
 
@@ -185,7 +186,9 @@ class ModelManager:
 
         raise FileNotFoundError(_("Model not found: {model}").format(model=model_key))
 
-    def download_model(self, model_key: str, progress_cb=None, definition: ModelDefinition | None = None) -> Path:
+    def download_model(
+        self, model_key: str, progress_cb=None, definition: ModelDefinition | None = None, cancelled=None,
+    ) -> Path:
         # ``definition`` lets the update flow pass a fresh manifest entry (with an
         # updated checksum); normal downloads fall back to the built-in catalog.
         model = definition or MODEL_DEFS.get(model_key)
@@ -196,23 +199,17 @@ class ModelManager:
                 _("Model download is not enabled without a checksum: {filename}").format(filename=model.filename)
             )
 
+        if Path(model.filename).name != model.filename or not model.filename.endswith(".bin"):
+            raise ValueError(_("Unsupported model: {model}").format(model=model_key))
         target = self.user_models_dir / model.filename
-        temp = target.with_suffix(".part")
-
-        with requests.get(model.url, stream=True, timeout=30) as response:
-            response.raise_for_status()
-            total = int(response.headers.get("Content-Length", "0") or 0)
-            downloaded = 0
-            with open(temp, "wb") as fh:
-                for chunk in response.iter_content(chunk_size=1024 * 1024):
-                    if not chunk:
-                        continue
-                    fh.write(chunk)
-                    downloaded += len(chunk)
-                    if progress_cb:
-                        progress_cb(downloaded, total)
-
+        digest = model.sha256 or model.sha1
+        identity = hashlib.sha256(digest.encode()).hexdigest()
+        temp = target.with_suffix(f".{identity}.part")
+        if temp.is_symlink():
+            raise ValueError(_("Unsupported model: {model}").format(model=model_key))
+        download_to_part(model.url, temp, progress_cb, cancelled)
         verified = self._verify_download(temp, model)
+        check_cancelled(cancelled)
         temp.replace(target)
         self._record_checksum(model.filename, verified)
         return target

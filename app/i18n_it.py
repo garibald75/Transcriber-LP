@@ -8,6 +8,12 @@ on entries no longer used anywhere in the code.
 from __future__ import annotations
 
 IT_TRANSLATIONS: dict[str, str] = {
+    "Invalid download range.": "Intervallo di download non valido.",
+    "Download incomplete.": "Download incompleto.",
+    "Pause download": "Sospendi download",
+    "Download paused": "Download sospeso",
+    "Pausing download...": "Sospensione download...",
+    "Pause download and close?": "Sospendere il download e chiudere?",
     "Converting audio": "Conversione audio",
     "Loading model": "Caricamento modello",
     "Loading model on CPU": "Caricamento modello su CPU",

@@ -628,6 +628,8 @@ class MainWindow(QMainWindow):
         self.current_transcript_path: Path | None = None
         self.media_loaded = False
         self.download_started_at = 0.0
+        self.download_offset = None
+        self._pausing = False
         self.active_download_model_key: str | None = None
         self.auto_model_prompted = False
         self.engine_update_prompted = False
@@ -2113,7 +2115,14 @@ class MainWindow(QMainWindow):
         close_btn = QPushButton(_("Close"))
         close_btn.setProperty("role", "secondary")
         close_btn.clicked.connect(dialog.close)
-        layout.addWidget(close_btn, alignment=Qt.AlignmentFlag.AlignRight)
+        self.pause_download_btn = QPushButton(_("Pause download"))
+        self.pause_download_btn.setProperty("role", "secondary")
+        self.pause_download_btn.clicked.connect(self.pause_model_download)
+        actions = QHBoxLayout()
+        actions.addWidget(self.pause_download_btn)
+        actions.addStretch()
+        actions.addWidget(close_btn)
+        layout.addLayout(actions)
 
         self.model_settings_dialog = dialog
         self._set_download_controls_enabled(self.current_worker is None)
@@ -2504,7 +2513,8 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event) -> None:
         if self.current_worker is not None:
             event.ignore()
-            if self.current_mode not in {"single", "batch"}:
+            downloading = self.current_mode in {"download", "modeldl"}
+            if not downloading and self.current_mode not in {"single", "batch"}:
                 QMessageBox.information(self, _("Please wait"), _("Another operation is in progress. Try again when it finishes."))
                 return
             if self._close_after_stop:
@@ -2512,12 +2522,16 @@ class MainWindow(QMainWindow):
             buttons = QMessageBox.StandardButton
             worker = self.current_worker
             choice = QMessageBox.question(
-                self, _("Transcription"), _("Stop transcription and close?"),
+                self, _("Model downloads") if downloading else _("Transcription"),
+                _("Pause download and close?") if downloading else _("Stop transcription and close?"),
                 buttons.Yes | buttons.No, buttons.No,
             )
             if choice == buttons.Yes and self.current_worker is worker:
                 self._close_after_stop = True
-                self.stop_transcription()
+                if downloading:
+                    self.pause_model_download()
+                else:
+                    self.stop_transcription()
             return
         if not self._confirm_editor_change():
             event.ignore()
@@ -2598,9 +2612,10 @@ class MainWindow(QMainWindow):
         model = MODEL_DEFS.get(model_key)
         label = model.label if model else model_key
         self.set_model_download_status(_("Preparing download: {model}").format(model=label), 0)
-        self.download_started_at = time.monotonic()
+        self.download_offset = None
         self.active_download_model_key = model_key
         worker = DownloadModelWorker(model_key, self.model_manager)
+        worker.signals.cancelled.connect(self.on_download_paused)
         worker.signals.progress.connect(self.on_download_progress)
         worker.signals.error.connect(self.on_download_error)
         worker.signals.finished.connect(self.on_download_finished)
@@ -2612,8 +2627,13 @@ class MainWindow(QMainWindow):
     def on_download_progress(self, done: int, total: int) -> None:
         key = self.active_download_model_key
         label = MODEL_DEFS[key].label if key in MODEL_DEFS else (key or _("model"))
+        if self._pausing:
+            return
+        if self.download_offset is None:
+            self.download_offset = done
+            self.download_started_at = time.monotonic()
         elapsed = max(time.monotonic() - self.download_started_at, 0.001)
-        speed = done / elapsed
+        speed = (done - self.download_offset) / elapsed
 
         if total <= 0:
             self.set_model_download_status(
@@ -2624,13 +2644,33 @@ class MainWindow(QMainWindow):
             )
             return
 
-        percent = max(0, min(100, int(done * 100 / total)))
+        percent = max(0, min(99, int(done * 100 / total)))
         self.set_model_download_status(
             _("Downloading {model}: {done} / {total} at {speed}/s").format(
                 model=label, done=_format_bytes(done), total=_format_bytes(total), speed=_format_bytes(speed)
             ),
             percent,
         )
+
+    def pause_model_download(self) -> None:
+        if self.current_mode not in {"download", "modeldl"} or self._pausing:
+            return
+        self._pausing = True
+        self.current_worker.cancel()
+        self.set_model_download_status(_("Pausing download..."), None)
+        self.sync_action_controls()
+
+    def on_download_paused(self) -> None:
+        if self.current_mode == "modeldl":
+            self.progress.setRange(0, 100)
+            self.progress.setValue(0)
+            self.progress_label.setText(_("Download paused"))
+            self.refresh_models()
+        self.set_model_download_status(_("Download paused"))
+        self.current_worker = None
+        self.current_mode = None
+        self.active_download_model_key = None
+        self.sync_action_controls()
 
     def on_download_finished(self, path) -> None:
         self.set_model_download_status(_("Download complete: {name}").format(name=Path(path).name), 100)
@@ -2865,13 +2905,18 @@ class MainWindow(QMainWindow):
             self.append_log(_("Model update postponed by user."))
 
     def start_model_update(self, updates: list) -> None:
+        if self.current_worker is not None:
+            return
+        self.show_model_settings()
         worker = ModelUpdateWorker(self.model_manager, updates)
+        worker.signals.cancelled.connect(self.on_download_paused)
         worker.signals.log.connect(self.append_log)
         worker.signals.progress.connect(self.on_model_update_progress)
         worker.signals.finished.connect(self.on_model_update_finished)
         worker.signals.error.connect(self.on_model_update_error)
         self.current_worker = worker
         self.current_mode = "modeldl"
+        self.set_model_download_status(_("Updating model(s)..."), None)
         self.progress.setRange(0, 0)
         self.progress.setFormat("")
         self.progress_label.setText(_("Updating model(s)..."))
@@ -2880,17 +2925,21 @@ class MainWindow(QMainWindow):
         self.thread_pool.start(worker)
 
     def on_model_update_progress(self, done: int, total: int) -> None:
+        if self._pausing:
+            return
+        message = _("Updating model(s)...")
+        percent = None
         if total > 0:
-            self.progress.setRange(0, total)
-            self.progress.setValue(done)
-            self.progress.setFormat("%p%")
-            self.progress_label.setText(
-                _("Updating model: {done} / {total}").format(
-                    done=_format_bytes(done), total=_format_bytes(total)
-                )
+            percent = min(99, done * 100 // total)
+            self.progress.setRange(0, 100)
+            self.progress.setValue(percent)
+            message = _("Updating model: {done} / {total}").format(
+                done=_format_bytes(done), total=_format_bytes(total)
             )
         else:
             self.progress.setRange(0, 0)
+        self.progress_label.setText(message)
+        self.set_model_download_status(message, percent)
 
     def on_model_update_finished(self, keys) -> None:
         self.current_worker = None
@@ -2898,6 +2947,7 @@ class MainWindow(QMainWindow):
         self.progress.setRange(0, 1)
         self.progress.setValue(1)
         self.progress.setFormat(_("Done"))
+        self.set_model_download_status(_("Model(s) updated"), 100)
         self.progress_label.setText(_("Model(s) updated"))
         self.append_log(_("Model(s) updated: {names}").format(names=', '.join(keys)))
         self.refresh_models()
@@ -2910,6 +2960,7 @@ class MainWindow(QMainWindow):
         self.progress.setRange(0, 1)
         self.progress.setValue(0)
         self.progress.setFormat("%p%")
+        self.set_model_download_status(_("Model update failed"))
         self.progress_label.setText(_("Model update failed"))
         self.append_log(_("MODEL UPDATE ERROR: {message}").format(message=message))
         QMessageBox.critical(self, _("Model update failed"), message)
@@ -3061,6 +3112,11 @@ class MainWindow(QMainWindow):
             combo.view().setSpacing(2)
 
     def _set_download_controls_enabled(self, enabled: bool) -> None:
+        if enabled:
+            self._pausing = False
+        if self.model_settings_dialog is not None:
+            active = self.current_mode in {"download", "modeldl"}
+            self.pause_download_btn.setEnabled(active and not self._pausing)
         for button in getattr(self, "download_buttons", []):
             button.setEnabled(enabled)
 

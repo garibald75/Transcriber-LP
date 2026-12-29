@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import traceback
+from threading import Event
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QRunnable, Signal
 
 from app.core import engine_manager
+from app.core.downloads import DownloadCancelled
 from app.core.media_probe import probe_duration
 from app.core.transcriber import Transcriber, TranscriptionCancelled, TranscriptionOptions
 from app.i18n import _
@@ -15,7 +17,7 @@ class WorkerSignals(QObject):
     log = Signal(str)
     error = Signal(str)
     finished = Signal(object)
-    progress = Signal(int, int)
+    progress = Signal(object, object)
     file_progress = Signal(object)
     cancelled = Signal()
     item_started = Signal(int, object)
@@ -39,7 +41,7 @@ class BaseWorker(QRunnable):
         raise NotImplementedError
 
     def _handle_error(self, exc: Exception) -> None:
-        if isinstance(exc, TranscriptionCancelled):
+        if isinstance(exc, (TranscriptionCancelled, DownloadCancelled)):
             self.signals.cancelled.emit()
             return
         tb = traceback.format_exc()
@@ -165,33 +167,44 @@ class ModelUpdateCheckWorker(BaseWorker):
         self.signals.finished.emit(updates)
 
 
-class ModelUpdateWorker(BaseWorker):
+class ModelTransferWorker(BaseWorker):
+    def __init__(self, manager) -> None:
+        super().__init__()
+        self.manager = manager
+        self.stop = Event()
+
+    def cancel(self) -> None:
+        self.stop.set()
+
+    def transfer(self, key, definition=None):
+        return self.manager.download_model(
+            key, progress_cb=self.signals.progress.emit, definition=definition, cancelled=self.stop.is_set
+        )
+
+
+class ModelUpdateWorker(ModelTransferWorker):
     """Re-download the given models (fresh manifest definitions) with verification."""
 
     def __init__(self, manager, models: list) -> None:
-        super().__init__()
-        self.manager = manager
+        super().__init__(manager)
         self.models = models
 
     def execute(self) -> None:
         for model in self.models:
             self.signals.log.emit(f"=== MODEL UPDATE START === {model.label} ({model.filename})")
-            self.manager.download_model(
-                model.key, progress_cb=self.signals.progress.emit, definition=model
-            )
+            self.transfer(model.key, model)
             self.signals.log.emit(f"=== MODEL UPDATE END OK === {model.label}")
         self.signals.finished.emit([m.key for m in self.models])
 
 
-class DownloadModelWorker(BaseWorker):
+class DownloadModelWorker(ModelTransferWorker):
     def __init__(self, model_key: str, manager) -> None:
-        super().__init__()
+        super().__init__(manager)
         self.model_key = model_key
-        self.manager = manager
 
     def execute(self) -> None:
         self.signals.log.emit(f"=== DOWNLOAD MODEL START === {self.model_key}")
-        path = self.manager.download_model(self.model_key, progress_cb=self.signals.progress.emit)
+        path = self.transfer(self.model_key)
         self.signals.log.emit(f"=== DOWNLOAD MODEL END OK === {path}")
         self.signals.finished.emit(path)
 
