@@ -10,6 +10,15 @@ Current version: `0.9.1`
 
 An AI-powered, local-first macOS transcription app that turns audio and video into editable text using Whisper, an automatic speech recognition AI model. It runs on-device ML inference through `whisper.cpp`, with FFmpeg media processing and a native PySide6 desktop workflow.
 
+## Screenshots (0.9.1)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/transcriber-lp-screenshot-night.png">
+  <img src="docs/transcriber-lp-screenshot-light.png" alt="Transcriber-LP 0.9.1 showing five recordings in the queue and the Harbor walk interview open for playback and editing">
+</picture>
+
+[Light theme](docs/transcriber-lp-screenshot-light.png) · [Dark theme](docs/transcriber-lp-screenshot-night.png)
+
 ## Project highlights
 
 - AI speech-to-text pipeline based on Whisper automatic speech recognition, with local ML model execution and no hosted backend or user media upload.
@@ -71,10 +80,6 @@ Transcriber-LP uses semantic versioning starting at `0.1.0`.
 - Minor releases add user-visible features or packaging improvements.
 
 The source of truth is `app/version.py`. macOS bundle metadata is read from that file during PyInstaller builds.
-
-## Screenshot (0.9.0)
-
-![Transcriber-LP night UI](docs/transcriber-lp-screenshot-night.png)
 
 ## Appearance
 
