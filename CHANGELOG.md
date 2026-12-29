@@ -2,6 +2,15 @@
 
 Transcriber-LP follows semantic versioning. The first tracked baseline starts at `0.1.0`.
 
+## 0.9.1 - 2026-12-29
+
+- Keep queue selection, preview and single-file transcription in sync after removal, sorting and batch progress.
+- Preserve existing outputs with matching numeric suffixes for transcript and CSV. Clean temporary audio and partial results when a job ends.
+- Protect unsaved edits on open, reset, restart and close. Save transcripts atomically.
+- Handle cancellation before startup and stop child processes on reader errors. Confirm closing during transcription.
+- Distinguish failed update checks from current versions and compare older verified model downloads with the catalog.
+- Refresh the two-pane workspace with a compact audio player, shared vector controls, accessible status colors and a collapsible log.
+
 ## 0.9.0 - 2026-12-07
 
 - The interface is now bilingual: Italian (default) and English. Every window, dialog, menu, user-facing error message and the built-in manual are available in both languages, replacing the previous mix of English and Italian labels.
