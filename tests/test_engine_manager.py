@@ -96,13 +96,13 @@ class InstalledVersionTests(unittest.TestCase):
         version = "v9.9.9"
         d = em.engine_root() / version
         d.mkdir(parents=True)
-        (d / "whisper-cli").write_text("#!/bin/sh\n")
+        (d / em.WHISPER_CLI_NAME).touch()
         em._marker_path().write_text(
             '{"engine_version": "v9.9.9", "dir": "v9.9.9"}', encoding="utf-8"
         )
         self.assertEqual(em.installed_engine_version(), version)
         self.assertEqual(em.active_engine_dir(), d)
-        self.assertEqual(em.whisper_cli_path(), d / "whisper-cli")
+        self.assertEqual(em.whisper_cli_path(), d / em.WHISPER_CLI_NAME)
 
     def test_invalid_marker_falls_back(self):
         # marker points at a dir without whisper-cli -> treated as not installed
