@@ -134,3 +134,10 @@ Then run the app on the target architecture and verify:
 - FFmpeg conversion
 - whisper transcription
 - output save/open workflow
+
+## 0.9.1 local verification on Apple Silicon
+
+- All 100 tests passed on macOS with Python 3.9 and PySide6 6.8.3. The light and dark workspaces were checked in Italian and English at HD and Full HD sizes.
+- Switching from MP4 to audio released the video area. Transcribing synthetic speech with the Base model produced TXT, CSV, SRT and VTT files. Repeating an export preserved the original pair and used a common suffix for the new transcript and CSV.
+- The local build used a signed, self-extracting ARM64 executable without symlinks. Qt and Python libraries were stored under their loader names at the archive root. The packaged player initialized and the bundled FFmpeg and Whisper executables converted and transcribed the MP4 fixture.
+- This packaging variant extracts dependencies on launch and uses an ad hoc signature. The standard distribution build remains unchanged.
