@@ -215,3 +215,7 @@ docs/THIRD_PARTY_NOTICE.md
 ```
 
 Before distributing a packaged app, verify the exact `ffmpeg`, `ffprobe`, `whisper-cli`, dynamic libraries, and model files you ship. Do not bundle proprietary binaries, codecs, or model weights with unclear redistribution terms.
+
+## Apple Silicon
+
+**Settings → Advanced transcription settings → Use GPU (Metal)** enables hardware acceleration by default on Apple Silicon. If Whisper exits with an error, the app logs the retry and processes the same audio once on CPU. Clear the checkbox to use CPU only.

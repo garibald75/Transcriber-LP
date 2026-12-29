@@ -14,6 +14,7 @@ from .command_builder import (
     DEFAULT_ENTROPY_THRESHOLD,
     DEFAULT_LOGPROB_THRESHOLD,
     DEFAULT_NO_SPEECH_THRESHOLD,
+    METAL_AVAILABLE,
     build_ffmpeg_command,
     build_whisper_command,
 )
@@ -47,6 +48,11 @@ class TranscriptionOptions:
     entropy_threshold: float = DEFAULT_ENTROPY_THRESHOLD
     logprob_threshold: float = DEFAULT_LOGPROB_THRESHOLD
     no_speech_threshold: float = DEFAULT_NO_SPEECH_THRESHOLD
+    use_gpu: bool = METAL_AVAILABLE
+
+
+class EngineExitError(RuntimeError):
+    pass
 
 
 class TranscriptionCancelled(RuntimeError):
@@ -116,23 +122,15 @@ class Transcriber:
             env=os.environ.copy(),
         )
 
-        whisper_cmd = build_whisper_command(
-            Path(options.model_file),
-            wav_path,
-            out_base,
-            options.output_format,
-            options.language,
-            options.target_language,
-            save_timestamps=options.save_timestamps,
-            executable=self.whisper_path,
-            disable_context=options.disable_context,
-            entropy_threshold=options.entropy_threshold,
-            logprob_threshold=options.logprob_threshold,
-            no_speech_threshold=options.no_speech_threshold,
-        )
-
-        env = self._build_environment(self.whisper_path.parent)
-        whisper_lines = self._run("WHISPER", whisper_cmd, log_cb, env=env)
+        try:
+            whisper_lines = self._recognize(options, wav_path, out_base, options.use_gpu, log_cb)
+        except EngineExitError:
+            if not options.use_gpu or self._cancel_requested:
+                raise
+            self._log(log_cb, _("Metal attempt failed. Retrying on CPU."))
+            for ext in (options.output_format, "csv"):
+                self._output_file(out_base, ext).unlink(missing_ok=True)
+            whisper_lines = self._recognize(options, wav_path, out_base, False, log_cb)
 
         output_file = self._output_file(out_base, options.output_format)
         self._verify_output_file(output_file)
@@ -154,6 +152,26 @@ class Transcriber:
                 # output gets the warning inline. srt/vtt users still see it
                 # in the log above.
                 self._append_loop_warnings(output_file, loop_warnings)
+
+    def _recognize(self, options: TranscriptionOptions, wav_path: Path, out_base: Path, use_gpu: bool, log_cb) -> list[str]:
+        whisper_cmd = build_whisper_command(
+            Path(options.model_file),
+            wav_path,
+            out_base,
+            options.output_format,
+            options.language,
+            options.target_language,
+            save_timestamps=options.save_timestamps,
+            executable=self.whisper_path,
+            use_gpu=use_gpu,
+            disable_context=options.disable_context,
+            entropy_threshold=options.entropy_threshold,
+            logprob_threshold=options.logprob_threshold,
+            no_speech_threshold=options.no_speech_threshold,
+        )
+
+        env = self._build_environment(self.whisper_path.parent)
+        return self._run("WHISPER", whisper_cmd, log_cb, env=env)
 
     @classmethod
     def _publish(cls, base: Path, destination: Path, extensions: list[str]) -> Path:
@@ -238,7 +256,7 @@ class Transcriber:
     @staticmethod
     def _build_environment(lib_dir: Path | None = None) -> dict[str, str]:
         env = os.environ.copy()
-        env["WHISPER_NO_METAL"] = "1"
+        env.pop("WHISPER_NO_METAL", None)
         # Ensure a downloaded engine finds its sibling dylibs even if its rpath
         # differs from the bundled layout.
         if lib_dir is not None:
@@ -313,9 +331,6 @@ class Transcriber:
 
         self._log(log_cb, f"=== {label} COMMAND ===")
         self._log(log_cb, " ".join(cmd))
-        if env:
-            interesting = {k: env.get(k) for k in ["WHISPER_NO_METAL", "PATH"] if k in env}
-            self._log(log_cb, f"=== {label} ENV === {interesting}")
 
         process = subprocess.Popen(
             cmd,
@@ -349,7 +364,7 @@ class Transcriber:
                 raise TranscriptionCancelled()
 
             if rc != 0:
-                raise RuntimeError(
+                raise EngineExitError(
                     _("{label} failed with exit code {code}").format(label=label, code=rc) + "\n"
                     f"CMD: {' '.join(cmd)}\n"
                     f"OUTPUT:\n" + "\n".join(output_lines[-300:])

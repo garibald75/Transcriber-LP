@@ -46,6 +46,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import QIODevice, QSaveFile, QUrl
 
 from app.core.command_builder import (
+    METAL_AVAILABLE,
     DEFAULT_ENTROPY_THRESHOLD,
     DEFAULT_LOGPROB_THRESHOLD,
     DEFAULT_NO_SPEECH_THRESHOLD,
@@ -1855,6 +1856,14 @@ class MainWindow(QMainWindow):
         intro.setWordWrap(True)
         layout.addWidget(intro)
 
+        self.metal_checkbox = QCheckBox(_("Use GPU (Metal)"))
+        self.metal_checkbox.setVisible(METAL_AVAILABLE)
+        self.metal_checkbox.setChecked(self._settings_bool("advanced/metal", METAL_AVAILABLE))
+        self.metal_checkbox.toggled.connect(
+            lambda checked: self.settings.setValue("advanced/metal", checked)
+        )
+        layout.addWidget(self.metal_checkbox)
+
         self.disable_context_checkbox = QCheckBox(_("Don't carry text between segments (recommended)"))
         context_tooltip = _(
             "When on, each segment is decoded without using the previous segment's "
@@ -1959,6 +1968,7 @@ class MainWindow(QMainWindow):
         return dialog
 
     def _reset_advanced_settings(self) -> None:
+        self.metal_checkbox.setChecked(METAL_AVAILABLE)
         self.disable_context_checkbox.setChecked(True)
         self.entropy_spin.setValue(DEFAULT_ENTROPY_THRESHOLD)
         self.logprob_spin.setValue(DEFAULT_LOGPROB_THRESHOLD)
@@ -1969,6 +1979,7 @@ class MainWindow(QMainWindow):
         read from QSettings so they apply whether or not the dialog was ever
         opened this session (or apply after being closed)."""
         return {
+            "use_gpu": METAL_AVAILABLE and self._settings_bool("advanced/metal", True),
             "disable_context": self._settings_bool("advanced/disable_context", True),
             "entropy_threshold": self._settings_float("advanced/entropy_threshold", DEFAULT_ENTROPY_THRESHOLD),
             "logprob_threshold": self._settings_float("advanced/logprob_threshold", DEFAULT_LOGPROB_THRESHOLD),

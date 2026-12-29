@@ -5,7 +5,7 @@ from pathlib import Path
 
 from unittest.mock import patch
 
-from app.core.transcriber import Transcriber, TranscriptionCancelled, TranscriptionOptions
+from app.core.transcriber import EngineExitError, Transcriber, TranscriptionCancelled, TranscriptionOptions
 from app.i18n import current_language, set_language
 
 
@@ -101,6 +101,46 @@ class ProcessTests(unittest.TestCase):
             self.runner._run("test", cmd, observe)
         self.assertIsNotNone(processes[0].returncode)
         self.assertIsNone(self.runner._current_process)
+
+
+class AccelerationTests(unittest.TestCase):
+    def setUp(self):
+        self.runner = object.__new__(Transcriber)
+        self.runner._cancel_requested = False
+        self.runner.ffmpeg_path = Path("ffmpeg")
+        self.runner.whisper_path = Path("whisper-cli")
+        self.options = TranscriptionOptions(Path("clip"), Path("model"), "en", "txt", use_gpu=True)
+
+    def test_gpu_failure_reuses_wav_and_discards_partial_output(self):
+        with TemporaryDirectory() as tmp:
+            base = Path(tmp) / "result"
+            partial = base.with_suffix(".txt")
+            calls = []
+
+            def run(label, command, *args, **kwargs):
+                calls.append(command)
+                if label == "WHISPER":
+                    if "--no-gpu" not in command:
+                        partial.write_text("partial")
+                        raise EngineExitError("exit")
+                    self.assertFalse(partial.exists())
+                    partial.write_text("complete")
+                return []
+
+            with patch.object(self.runner, "_run", run):
+                self.runner._decode(self.options, Path(tmp) / "audio.wav", base, None)
+            self.assertEqual(len(calls), 3)
+            self.assertNotIn("--no-gpu", calls[1])
+            self.assertIn("--no-gpu", calls[2])
+            self.assertEqual(partial.read_text(), "complete")
+
+    def test_cpu_failure_and_cancel_do_not_retry(self):
+        for gpu, error in [(False, EngineExitError), (True, TranscriptionCancelled)]:
+            self.options.use_gpu = gpu
+            with patch.object(self.runner, "_run", side_effect=[[], error()]) as run:
+                with self.assertRaises(error):
+                    self.runner._decode(self.options, Path("audio.wav"), Path("out"), None)
+                self.assertEqual(run.call_count, 2)
 
 
 class OutputProtectionTests(unittest.TestCase):

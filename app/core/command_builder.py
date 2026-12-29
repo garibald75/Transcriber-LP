@@ -1,6 +1,11 @@
 from __future__ import annotations
 
+import platform
+import sys
 from pathlib import Path
+
+
+METAL_AVAILABLE = sys.platform == "darwin" and platform.machine().lower() in {"arm64", "aarch64"}
 
 
 def build_ffmpeg_command(input_file: Path, wav_path: Path, executable: Path | str = "ffmpeg") -> list[str]:
@@ -42,6 +47,7 @@ def build_whisper_command(
     entropy_threshold: float = DEFAULT_ENTROPY_THRESHOLD,
     logprob_threshold: float = DEFAULT_LOGPROB_THRESHOLD,
     no_speech_threshold: float = DEFAULT_NO_SPEECH_THRESHOLD,
+    use_gpu: bool = False,
 ) -> list[str]:
     fmt_flag = {
         "txt": ["-otxt"],
@@ -61,7 +67,7 @@ def build_whisper_command(
         str(wav_path),
         "-of",
         str(out_base),
-        "--no-gpu",
+        *([] if use_gpu else ["--no-gpu"]),
         # -mc 0: do not condition each segment's decoding on the previous
         # segment's transcribed text. Without this, a degenerate/repeated
         # segment (e.g. from noise or silence) gets fed back in as context for

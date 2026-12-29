@@ -41,6 +41,19 @@ class UiActionStateTests(unittest.TestCase):
         self.window.close()
         set_language(self._previous_language)
 
+    def test_metal_default_toggle_and_reset(self):
+        from PySide6.QtCore import QSettings
+
+        with TemporaryDirectory() as tmp, patch("app.ui.main_window.METAL_AVAILABLE", True):
+            self.window.settings = QSettings(str(Path(tmp) / "prefs.ini"), QSettings.Format.IniFormat)
+            self.window._ensure_advanced_settings_dialog()
+            self.assertTrue(self.window._advanced_transcription_kwargs()["use_gpu"])
+            self.window.metal_checkbox.setChecked(False)
+            self.assertFalse(self.window._advanced_transcription_kwargs()["use_gpu"])
+            self.window._reset_advanced_settings()
+            self.assertTrue(self.window._advanced_transcription_kwargs()["use_gpu"])
+            self.window.settings.sync()
+
     def test_transcribe_requires_file_and_model(self):
         self.assertFalse(self.window.transcribe_btn.isEnabled())
 
