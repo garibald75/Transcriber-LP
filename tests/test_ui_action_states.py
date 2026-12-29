@@ -177,6 +177,22 @@ class UiActionStateTests(unittest.TestCase):
         self.assertEqual(self.window.transcribe_btn.cursor().shape(), self.window.stop_btn.cursor().shape())
         self.assertEqual(self.window.transcribe_btn.cursor().shape().name, "ArrowCursor")
 
+    def test_engine_switch_requires_confirmation_and_idle_workspace(self):
+        w = self.window
+        with patch("app.ui.main_window.engine_manager.active_engine_dir", return_value=Path("v2")), \
+                patch("app.ui.main_window.engine_manager.use_bundled_engine") as restore, \
+                patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No) as ask:
+            w._sync_engine_action()
+            self.assertTrue(w.bundled_engine_action.isEnabled())
+            w.select_bundled_engine()
+            restore.assert_not_called()
+            ask.return_value = QMessageBox.StandardButton.Yes
+            w.select_bundled_engine()
+            restore.assert_called_once()
+            w.current_worker = object()
+            w.sync_action_controls()
+            self.assertFalse(w.bundled_engine_action.isEnabled())
+
     def test_model_pause_handles_both_transfer_modes(self):
         w = self.window
         w._ensure_model_settings_dialog()

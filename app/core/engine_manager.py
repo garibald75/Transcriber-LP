@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import platform
+import re
 import shutil
 import subprocess
 import tarfile
@@ -23,6 +25,7 @@ from pathlib import Path
 
 import requests
 
+from .engine_archive import extract_engine as _safe_extract
 from .paths import _binary_filename, app_support_dir, bundled_bin
 from app.i18n import _
 
@@ -60,15 +63,18 @@ def _marker_path() -> Path:
 
 def _read_marker() -> dict:
     try:
-        return json.loads(_marker_path().read_text(encoding="utf-8"))
+        marker = json.loads(_marker_path().read_text(encoding="utf-8"))
+        return marker if isinstance(marker, dict) else {}
     except (OSError, ValueError):
         return {}
 
 
 def _installed_dir_valid(dirname) -> bool:
-    if not dirname:
+    if not isinstance(dirname, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", dirname):
         return False
-    return (engine_root() / str(dirname) / WHISPER_CLI_NAME).exists()
+    directory = engine_root() / dirname
+    cli = directory / WHISPER_CLI_NAME
+    return not directory.is_symlink() and not cli.is_symlink() and cli.is_file()
 
 
 def active_engine_dir() -> Path | None:
@@ -190,15 +196,6 @@ def _sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _safe_extract(tar: tarfile.TarFile, dest: Path) -> None:
-    base = dest.resolve()
-    for member in tar.getmembers():
-        target = (base / member.name).resolve()
-        if base != target and base not in target.parents:
-            raise ValueError(_("Unsafe path in engine archive: {name}").format(name=member.name))
-    tar.extractall(base)
-
-
 def _locate_engine_files(extract_dir: Path) -> Path:
     if (extract_dir / WHISPER_CLI_NAME).exists():
         return extract_dir
@@ -227,6 +224,39 @@ def _post_install(dest: Path) -> None:
         pass
 
 
+def engine_environment(lib_dir: Path) -> dict[str, str]:
+    env = os.environ.copy()
+    env.pop("WHISPER_NO_METAL", None)
+    existing = env.get("DYLD_FALLBACK_LIBRARY_PATH", "")
+    env["DYLD_FALLBACK_LIBRARY_PATH"] = f"{lib_dir}:{existing}" if existing else str(lib_dir)
+    return env
+
+
+def probe_engine(cli: Path) -> None:
+    try:
+        result = subprocess.run(
+            [str(cli), "--help"], env=engine_environment(cli.parent),
+            capture_output=True, timeout=10, check=True,
+        )
+        help_text = result.stdout + result.stderr
+        if b"--no-gpu" in help_text and b"--print-progress" in help_text:
+            return
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise RuntimeError(_("Whisper engine startup check failed.")) from exc
+    raise RuntimeError(_("Incompatible Whisper engine."))
+
+
+def _write_marker(data: dict) -> None:
+    with tempfile.TemporaryDirectory(dir=engine_root()) as tmp:
+        pending = Path(tmp) / "installed.json"
+        pending.write_text(json.dumps(data), encoding="utf-8")
+        pending.replace(_marker_path())
+
+
+def use_bundled_engine() -> None:
+    _write_marker({})
+
+
 def download_and_install(info: dict, progress_cb=None, timeout: int = _TIMEOUT) -> str:
     """Download, verify, and install the engine described by ``info``.
 
@@ -236,9 +266,9 @@ def download_and_install(info: dict, progress_cb=None, timeout: int = _TIMEOUT) 
     url = info["tarball_url"]
     expected = str(info.get("sha256") or "").lower()
 
-    if not expected:
+    if not re.fullmatch(r"[0-9a-f]{64}", expected) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", version):
         raise ValueError(_("No compatible engine release available."))
-    tmp_dir = Path(tempfile.mkdtemp(prefix="tlp-engine-"))
+    tmp_dir = Path(tempfile.mkdtemp(prefix="staging-", dir=engine_root()))
     try:
         tar_path = tmp_dir / "engine.tar.gz"
         with requests.get(url, stream=True, timeout=timeout) as resp:
@@ -268,16 +298,15 @@ def download_and_install(info: dict, progress_cb=None, timeout: int = _TIMEOUT) 
             _safe_extract(tar, extract_dir)
         src = _locate_engine_files(extract_dir)
 
-        dest = engine_root() / version
-        if dest.exists():
+        _post_install(src)
+        probe_engine(src / WHISPER_CLI_NAME)
+        dest = engine_root() / f"{version}-{tmp_dir.name.removeprefix('staging-')}"
+        src.rename(dest)
+        try:
+            _write_marker({"engine_version": version, "dir": dest.name})
+        except OSError:
             shutil.rmtree(dest, ignore_errors=True)
-        shutil.move(str(src), str(dest))
-        _post_install(dest)
-
-        _marker_path().write_text(
-            json.dumps({"engine_version": version, "dir": version}),
-            encoding="utf-8",
-        )
+            raise
         return version
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)

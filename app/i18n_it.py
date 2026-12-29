@@ -8,6 +8,12 @@ on entries no longer used anywhere in the code.
 from __future__ import annotations
 
 IT_TRANSLATIONS: dict[str, str] = {
+    "Whisper engine startup check failed.": "Verifica di avvio del motore Whisper non riuscita.",
+    "Incompatible Whisper engine.": "Motore Whisper non compatibile.",
+    "Downloaded engine unavailable. Using the bundled engine.": "Motore scaricato non disponibile. In uso il motore incluso.",
+    "Use bundled engine...": "Usa il motore incluso...",
+    "Use the bundled engine for future transcriptions?": "Usare il motore incluso per le prossime trascrizioni?",
+    "Bundled engine selected": "Motore incluso selezionato",
     "Invalid download range.": "Intervallo di download non valido.",
     "Download incomplete.": "Download incompleto.",
     "Pause download": "Sospendi download",

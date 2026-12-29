@@ -27,10 +27,12 @@ checks the shelf and, with your permission, takes the freshest loaf.
 2. If a newer engine exists, the app explains that updating downloads the
    required components and **asks for consent**.
 3. On **Update now**, the app autonomously downloads the engine, verifies its
-   SHA-256 checksum, and installs it under
-   `~/Library/Application Support/Transcriber-LP/engine/<version>/`. The next
-   transcription uses it.
+   SHA-256 checksum and tests the candidate with a bounded `--help` call.
+   Only a compatible candidate gets its own directory and an atomic switch
+   of the active version. A failed installation leaves the previous version selected.
 4. On **Later**, nothing changes — the current engine is kept.
+
+Each transcription job checks a downloaded engine before decoding. A failed startup check selects the bundled engine for that job, including the rest of the queue. **Settings > Use bundled engine** persists this choice without deleting any engine.
 
 The engine bundled inside the `.app` always remains as an **offline fallback**,
 so the app works on first run and without internet even if no update is ever

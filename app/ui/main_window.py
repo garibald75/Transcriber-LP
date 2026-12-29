@@ -681,6 +681,11 @@ class MainWindow(QMainWindow):
         engine_update_action = QAction(_("Check for Whisper engine updates..."), self)
         engine_update_action.triggered.connect(lambda: self.check_engine_updates(manual=True))
         settings_menu.addAction(engine_update_action)
+        self.bundled_engine_action = QAction(_("Use bundled engine..."), self)
+        self.bundled_engine_action.triggered.connect(self.select_bundled_engine)
+        settings_menu.addAction(self.bundled_engine_action)
+        settings_menu.aboutToShow.connect(self._sync_engine_action)
+        self.bundled_engine_action.setEnabled(False)
         model_update_action = QAction(_("Check for model updates..."), self)
         model_update_action.triggered.connect(lambda: self.check_model_updates(manual=True))
         settings_menu.addAction(model_update_action)
@@ -1558,6 +1563,8 @@ class MainWindow(QMainWindow):
             and self.media_player.playbackState() != QMediaPlayer.PlaybackState.StoppedState
         )
 
+        if is_busy:
+            self.bundled_engine_action.setEnabled(False)
         self.browse_btn.setEnabled(not is_busy)
         self.transcribe_btn.setText(_("Transcribe selected") if has_selection else _("Transcribe"))
         self.transcribe_btn.setToolTip(
@@ -2720,6 +2727,30 @@ class MainWindow(QMainWindow):
             self._model_check_worker = None
         if manual:
             QMessageBox.warning(self, _("Updates"), message)
+
+    def _sync_engine_action(self) -> None:
+        self.bundled_engine_action.setEnabled(
+            self.current_worker is None and engine_manager.active_engine_dir() is not None
+        )
+
+    def select_bundled_engine(self) -> None:
+        if self.current_worker is not None or not engine_manager.active_engine_dir():
+            return
+        buttons = QMessageBox.StandardButton
+        choice = QMessageBox.question(
+            self, _("Whisper engine"), _("Use the bundled engine for future transcriptions?"),
+            buttons.Yes | buttons.No, buttons.No,
+        )
+        if choice != buttons.Yes or self.current_worker is not None:
+            return
+        try:
+            engine_manager.use_bundled_engine()
+        except OSError as exc:
+            QMessageBox.critical(self, _("Whisper engine"), str(exc))
+            return
+        self._sync_engine_action()
+        self.progress_label.setText(_("Bundled engine selected"))
+        self.sync_action_controls()
 
     def check_engine_updates(self, manual: bool = False) -> None:
         if self.current_worker is not None or self._engine_check_worker is not None:

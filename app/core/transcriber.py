@@ -17,7 +17,7 @@ from .command_builder import (
     build_ffmpeg_command,
     build_whisper_command,
 )
-from .engine_manager import whisper_cli_path
+from .engine_manager import engine_environment, probe_engine, whisper_cli_path
 from .progress import DecodeProgress, FileProgress, SEGMENT_LINE, audio_duration
 from .paths import bundled_bin, outputs_dir, temp_dir
 from app.i18n import _
@@ -59,8 +59,10 @@ class TranscriptionCancelled(RuntimeError):
 class Transcriber:
     def __init__(self) -> None:
         self.ffmpeg_path = self._ensure_executable(bundled_bin("ffmpeg"))
-        # Prefer a downloaded/updated engine if installed, else the bundled one.
-        self.whisper_path = self._ensure_executable(whisper_cli_path())
+        self.whisper_path = whisper_cli_path()
+        self._check_download = self.whisper_path != bundled_bin("whisper-cli")
+        if not self._check_download:
+            self._ensure_executable(self.whisper_path)
         self._current_process: subprocess.Popen | None = None
         self._cancel_requested = False
         # Set by transcribe() after each run, so callers can check it right
@@ -71,8 +73,8 @@ class Transcriber:
     def _ensure_executable(path: Path) -> Path:
         if not path.exists():
             raise FileNotFoundError(_("Missing bundled binary: {path}").format(path=path))
-        mode = path.stat().st_mode
-        path.chmod(mode | 0o111)
+        if not os.access(path, os.X_OK):
+            path.chmod(path.stat().st_mode | 0o111)
         return path
 
     def cancel(self, log_cb=None) -> None:
@@ -87,6 +89,14 @@ class Transcriber:
         input_file = Path(options.input_file)
         self._validate_file(input_file, _("Input file"))
         self._validate_file(Path(options.model_file), _("Model file"))
+
+        if getattr(self, "_check_download", False):
+            try:
+                probe_engine(self.whisper_path)
+            except RuntimeError:
+                self.whisper_path = self._ensure_executable(bundled_bin("whisper-cli"))
+                self._log(log_cb, _("Downloaded engine unavailable. Using the bundled engine."))
+            self._check_download = False
 
         out_dir = Path(options.output_dir) if options.output_dir else outputs_dir()
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -172,7 +182,7 @@ class Transcriber:
             no_speech_threshold=options.no_speech_threshold,
         )
 
-        env = self._build_environment(self.whisper_path.parent)
+        env = engine_environment(self.whisper_path.parent)
         observer = None
         if progress_cb:
             progress_cb(FileProgress("load" if use_gpu else "load_cpu"))
@@ -258,19 +268,6 @@ class Transcriber:
     def _validate_file(self, path: Path, label: str) -> None:
         if not path.exists():
             raise FileNotFoundError(_("{label} not found: {path}").format(label=label, path=path))
-
-    @staticmethod
-    def _build_environment(lib_dir: Path | None = None) -> dict[str, str]:
-        env = os.environ.copy()
-        env.pop("WHISPER_NO_METAL", None)
-        # Ensure a downloaded engine finds its sibling dylibs even if its rpath
-        # differs from the bundled layout.
-        if lib_dir is not None:
-            existing = env.get("DYLD_FALLBACK_LIBRARY_PATH", "")
-            env["DYLD_FALLBACK_LIBRARY_PATH"] = (
-                f"{lib_dir}:{existing}" if existing else str(lib_dir)
-            )
-        return env
 
     @staticmethod
     def _verify_output_file(output_file: Path) -> None:

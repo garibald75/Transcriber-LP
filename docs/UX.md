@@ -35,3 +35,7 @@ The footer reports conversion, model loading and decoding for the active file in
 ## Model transfers
 
 New downloads and updates share **Pause download** in model settings. The command is disabled while idle and after a pause request. Closing the app during a transfer offers to pause first. The main transcription Stop command remains independent. Completion follows checksum verification.
+
+## Engine selection
+
+Settings enables the bundled engine action only when a downloaded engine is active and the workspace is idle. Switching requires confirmation. Automatic startup recovery applies to the current job and is recorded in the log.

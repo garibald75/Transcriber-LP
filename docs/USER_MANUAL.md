@@ -171,6 +171,8 @@ The transcription engine (`whisper.cpp`) ships inside the app as an offline fall
 3. If you choose **Update now**, the app **autonomously** downloads the engine, verifies its checksum, and installs it into `~/Library/Application Support/Transcriber-LP/engine`. The next transcription uses the new engine.
 4. If you choose **Later**, nothing changes and you keep the engine you already have.
 
+The app checks that the new engine starts before activating it. If the downloaded engine later fails its startup check, the current job uses the bundled engine. Choose **Settings > Use bundled engine** to keep using it for future jobs.
+
 Your models and transcripts are never touched by an engine update, and the bundled engine remains available, so the app still works offline if you never update.
 
 For how engine releases are produced and kept up to date (the CI workflow and its limits), see [ENGINE_UPDATES.md](ENGINE_UPDATES.md).
